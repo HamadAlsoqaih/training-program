@@ -4,6 +4,13 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## v17 — Re:Zero Phase 3 entry scaled to bodyweight
+
+- Re:Zero's Phase 3 entry is now a pain-free back squat of **0.8× bodyweight
+  for 5 reps** instead of a flat 60 kg, so the bar means the same at any size.
+
+---
+
 ## v16 — Prep weeks
 
 - **"It's been a long time" now adds 2 prep weeks before Week 1** instead of

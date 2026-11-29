@@ -197,7 +197,7 @@ const BADGES = {
   4: 'Jump test at the end of this week — countermovement jump, best of 3.',
   5: 'PHASE 2 — only move up if squat pain stayed ≤2/10 for two straight weeks and the back is quiet. Trap bar replaces the RDL, sprints start, and the Wednesday VO2 session begins.',
   8: 'Jump test at the end of this week.',
-  9: 'PHASE 3 — only move up with a pain-free back squat at 60 kg+ and no knee pain on jumps. A 1–2 week delay here is normal and fine.',
+  9: 'PHASE 3 — only move up with a pain-free back squat of 0.8× your bodyweight for 5 reps (e.g. 64 kg at 80 kg) and no knee pain on jumps. A 1–2 week delay here is normal and fine.',
   12: 'Final jump test at the end of this week.',
 };
 
@@ -264,7 +264,7 @@ export default {
     'Landings: hold 2 s with the knees tracking over the toes. A sloppy landing ends the set. Jumps and sprints come first, while you are fresh — rest until you can repeat at full quality, roughly 1 min per 10 m sprinted.',
     'Knee guardrail: if the knee flares, drop the Leg Extension first, then the Step-Up.',
     'Back guardrail: any flare-up means one step back on the hinge exercises for a week. Trap bar only after 2 quiet weeks. If the lower back complains in core, modify Leg Lowers, PNF V Sit and Supine Kick Over first.',
-    'Phase entry: Phase 2 needs squat pain ≤2/10 for two straight weeks with a quiet back. Phase 3 needs a pain-free 60 kg back squat and no knee pain on jumps — a 1–2 week delay is expected.',
+    'Phase entry: Phase 2 needs squat pain ≤2/10 for two straight weeks with a quiet back. Phase 3 needs a pain-free back squat of 0.8× bodyweight for 5 reps and no knee pain on jumps — a 1–2 week delay is expected.',
     'Jump test: countermovement jump at the end of weeks 4, 8 and 12 (iPhone Measure, best of 3).',
     'VO2 max (Wednesday, from Phase 2): bike or rower, not running. 8–10 min easy warm-up, 4 min at 90–95% of max heart rate with 3 min easy between, 5 min cool-down. Start at 3 intervals; go to 4 once two sessions at 3 hit the target heart rate. Start it only if Phase 1 went well — otherwise wait for Phase 3.',
     'Deload week: lifts follow the app’s deload rule; jumps, landings and sprints drop to 1 easy set, and skip the VO2 session that week.',

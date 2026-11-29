@@ -245,16 +245,31 @@ export function bestWeight(list) {
   return best;
 }
 
-// Program rule: add weight once every WORKING set was completed cleanly.
-// Warm-up sets are ignored; a partial session never triggers the hint.
+// Program rule: add weight once every WORKING set was completed cleanly —
+// all of them ticked, all at the same weight, and every one reaching the
+// target reps. Warm-up sets are ignored; a partial or skipped set, a set
+// short of its reps, or a lighter set never triggers the hint.
+// A set ticked without typing reps counts as the prescribed reps (that's how
+// the app records "did what it said"). With no prescribed number (warm-up /
+// working-set items), every set needs its reps typed and none may drop off.
 export function overloadHint(exId, ctx, mode) {
   const last = lastWorkingSessionFor(exId, ctx, mode);
   if (!last || last.wsTotal <= 0) return null;
   if (!last.run && isEasyDay(last.pid, last.dayId)) return null;
-  if (last.wsDone < last.wsTotal) return null;
-  const wsLogged = last.sets.filter((s) => s.i >= last.wu && s.done && s.weight != null);
-  if (wsLogged.length < last.wsTotal) return null;
-  return { lastWeight: Math.max(...wsLogged.map((s) => +s.weight)) };
+  const ws = last.sets.filter((s) => s.i >= last.wu && s.done);
+  if (ws.length < last.wsTotal) return null;
+  if (ws.some((s) => s.weight == null || s.weight === '')) return null;
+  const top = Math.max(...ws.map((s) => +s.weight));
+  if (ws.some((s) => +s.weight < top)) return null;          // every set at that weight
+  const target = last.defReps != null ? +last.defReps : null;
+  if (target != null) {
+    if (ws.some((s) => (s.reps != null && s.reps !== '' ? +s.reps : target) < target)) return null;
+  } else {
+    if (ws.some((s) => s.reps == null || s.reps === '')) return null;
+    const best = Math.max(...ws.map((s) => +s.reps));
+    if (ws.some((s) => +s.reps < best)) return null;
+  }
+  return { lastWeight: top };
 }
 
 // ---------------------------------------------------------------------------

@@ -111,5 +111,29 @@ eq('rep noload has no boxes', F.hasInputs(F.defaultFields({ ex: 'dyn_warmup' }, 
   eq('restore: program set count back', comp.plannedEntry('rz', d3, e.key).sets, full);
 }
 
+// --- "ready to add weight" only after every working set hit its reps
+{
+  const dA = 'w3d1', dB = 'w4d1';
+  const e = comp.requiredEntries(comp.plannedDay('rz', dA)).find((x) => x.sch.t === 'sr' && x.sets >= 2 && !x.item.ss);
+  const target = e.sch.reps;
+  const logDay = (sets) => {
+    store.update((s) => { s.programs.rz.days[dA] = { status: null, ex: {} }; });
+    sets.forEach((x, k) => comp.toggleSet('rz', dA, e, k, x));
+  };
+  const hint = () => comp.overloadHint(e.item.ex, { pid: 'rz', dayId: dB });
+  const all = (w, r) => Array.from({ length: e.sets }, () => ({ weight: w, reps: r }));
+  logDay(all(8, target));
+  eq('every set at target reps -> add weight', hint()?.lastWeight, 8);
+  logDay(all(8, target).map((x, k) => (k === e.sets - 1 ? { weight: 8, reps: target - 2 } : x)));
+  eq('one set short of its reps -> no hint', hint(), null);
+  logDay(all(8, null));
+  eq('reps not typed = did the prescribed reps -> add weight', hint()?.lastWeight, 8);
+  logDay(all(8, target).map((x, k) => (k === 0 ? { weight: 10, reps: target } : x)));
+  eq('sets at different weights -> no hint', hint(), null);
+  logDay(all(8, target).slice(0, e.sets - 1));
+  eq('a set not done -> no hint', hint(), null);
+  store.update((s) => { delete s.programs.rz.days[dA]; });
+}
+
 if (fails) { console.error(`\n${fails} check(s) failed`); process.exit(1); }
 console.log('✓ All field checks passed');

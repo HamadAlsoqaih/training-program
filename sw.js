@@ -1,5 +1,5 @@
 // Service worker — cache-first app shell for full offline use.
-const CACHE = 't15-v23';
+const CACHE = 't15-v24';
 const ASSETS = [
   './',
   './index.html',

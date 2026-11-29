@@ -4,7 +4,7 @@
 // ============================================================================
 import { h, svgRing, toast } from '../util.js';
 import { PROGRAM_LIST, getProgram, getWeek, totalWeeks, getDay } from '../program.js';
-import { weekProgress, dayProgress } from '../completion.js';
+import { weekProgress, dayProgress, startWeekChoices, repeatPlanForWeek } from '../completion.js';
 import * as store from '../state.js';
 import {
   todayId, dateForId, fmtDate, weekdayName, isSwapped, currentWeek,
@@ -18,7 +18,7 @@ export function canOrganize(pid, week) {
   const last = dateForIndex((week - 1) * 7 + 6, pid);
   return !!last && toISO(last) >= toISO(realToday(pid));
 }
-import { programNotesSheet, organizeWeekSheet } from './sheets.js';
+import { programNotesSheet, organizeWeekSheet, startWeekSheet, repeatWeekSheet } from './sheets.js';
 
 const progressOf = (pid) => {
   let done = 0;
@@ -157,7 +157,7 @@ export function renderPhase(pid, phaseNum) {
 
   const blocks = deloadBlocks(pid);
   for (let w = phase.weeks[0]; w <= phase.weeks[1]; w++) {
-    for (const b of blocks.filter((x) => x.week === w)) {
+    for (const b of blocks.filter((x) => x.week === w && !x.repeat)) {
       container.append(h('a', {
         class: 'weekrow', href: `#/day/${pid}/${deloadDayId(b.id, b.d0)}`,
       },
@@ -185,6 +185,18 @@ export function renderPhase(pid, phaseNum) {
         badge ? h('div', { class: 'wsub' }, badge) : null),
       h('div', { class: 'faint' }, '›'),
     ));
+    for (const b of blocks.filter((x) => x.week === w && x.repeat)) {
+      container.append(h('a', {
+        class: 'weekrow', href: `#/day/${pid}/${deloadDayId(b.id, 1)}`,
+      },
+        h('div', { class: 'ring-mini' }, h('span', { class: 'v' }, '🔁')),
+        h('div', { class: 'grow' },
+          h('div', { class: 'wnum' }, `Week ${w} again`,
+            h('span', { class: 'chip info', style: 'margin-left:8px' }, 'repeat')),
+          h('div', { class: 'wsub' }, `A full copy of Week ${w}${w < program.weeks ? ` — then Week ${w + 1}` : ''}`)),
+        h('div', { class: 'faint' }, '›'),
+      ));
+    }
   }
   return container;
 }
@@ -217,6 +229,16 @@ export function renderWeek(pid, weekNum, rerender) {
   if (week.badge) {
     container.append(h('div', { class: `banner ${week.badge.includes('DELOAD') ? 'deload' : ''}` }, week.badge));
   }
+  // Start this week on a chosen day, or run it again
+  const canStart = isActive && startWeekChoices(pid).includes(weekNum);
+  const canRepeat = isActive && !!repeatPlanForWeek(pid, weekNum);
+  if (canStart || canRepeat) {
+    container.append(h('div', { class: 'row', style: 'gap:8px;margin-bottom:10px;flex-wrap:wrap' },
+      canStart ? h('button', { class: 'btn sm grow', onclick: () => startWeekSheet(pid, weekNum, rerender) },
+        `▶ Start Week ${weekNum} here`) : null,
+      canRepeat ? h('button', { class: 'btn sm grow', onclick: () => repeatWeekSheet(pid, weekNum, rerender) },
+        '🔁 Repeat this week') : null));
+  }
   if (canOrganize(pid, weekNum) || isCustomWeek(weekNum, pid)) {
     container.append(h('div', { class: 'row', style: 'gap:8px;margin-bottom:10px;flex-wrap:wrap' },
       canOrganize(pid, weekNum) ? h('button', { class: 'btn sm grow', onclick: () => organizeWeekSheet(pid, weekNum, rerender) },
@@ -225,7 +247,8 @@ export function renderWeek(pid, weekNum, rerender) {
   }
 
   // In calendar order, numbered by position — Day 1 is the day your week starts.
-  const ordered = weekIdsInOrder(weekNum, pid).map((id) => week.days.find((x) => x.id === id));
+  // getDay, not week.days: a day logged on an earlier layout shows that layout
+  const ordered = weekIdsInOrder(weekNum, pid).map((id) => getDay(pid, id));
   ordered.forEach((day, pos) => {
     const p = dayProgress(pid, day.id);
     const isToday = day.id === tId;

@@ -16,6 +16,7 @@ import * as store from '../state.js';
 import {
   historyFor, bestWeight, setNote, markDay, seedBefore, patchPlan, dayIdsForScope,
   isLiveDay, dayProgress, insertDeload, deloadPlanFor,
+  startWeekHere, startWeekChoices, repeatPlanForWeek, insertRepeat,
 } from '../completion.js';
 import {
   dateForId, fmtDate, weekdayName, progOfWeekday, toISO, idToIndex, indexToId, todayIndex,
@@ -455,14 +456,103 @@ export function weekOverviewSheet(pid, rerender) {
 
   openSheet(
     h('div', { class: 'h2', style: 'margin-bottom:2px' },
-      prep ? `🌱 Prep week ${prep} of ${prepWeeks(pid)}` : block ? 'Deload week' : `Week ${week}`),
+      prep ? `🌱 Prep week ${prep} of ${prepWeeks(pid)}` : block ? (block.repeat ? `🔁 Week ${block.week} again` : 'Deload week') : `Week ${week}`),
     h('div', { class: 'tiny faint', style: 'margin-bottom:12px' },
-      prep ? 'Week 1 starts after the prep weeks' : block ? `Then Week ${block.week} starts again from Day 1` : getProgram(pid).name),
+      prep ? 'Week 1 starts after the prep weeks' : block ? (block.repeat ? `Then Week ${block.week + 1}` : `Then Week ${block.week} starts again from Day 1`) : getProgram(pid).name),
     ...rows,
     block || prep ? null : h('button', {
       class: 'btn block', style: 'margin-top:6px',
       onclick: () => organizeWeekSheet(pid, week, rerender),
     }, '🗓 Organize this week'),
+  );
+}
+
+// --- start Week N here ---------------------------------------------------------
+// Pick the session that opens the week and the date it falls on. The week keeps
+// its order, rotated so that session comes first; from this week on, your week
+// starts on that weekday.
+export function startWeekSheet(pid, week, rerender) {
+  if (!startWeekChoices(pid).includes(week)) { toast('Only this week or next week can be started here'); return; }
+  const ids = weekIdsInOrder(week, pid);
+  const today = realToday(pid);
+  const plus = (n) => toISO(new Date(today.getFullYear(), today.getMonth(), today.getDate() + n, 12));
+  const sessionSel = h('select', { class: 'sel' },
+    ...ids.map((id) => {
+      const d = getDay(pid, id);
+      return h('option', { value: /d(\d)$/.exec(id)[1] }, d.title);
+    }));
+  // default: the first training session of the week as it stands
+  const firstTraining = ids.find((id) => getDay(pid, id)?.kind !== 'off');
+  if (firstTraining) sessionSel.value = /d(\d)$/.exec(firstTraining)[1];
+  const dateIn = h('input', { type: 'date', class: 'txt', value: plus(0) });
+  const preview = h('div', { class: 'tiny faint', style: 'margin-top:10px;line-height:1.5' });
+  const refresh = () => {
+    const [y, m, d] = (dateIn.value || plus(0)).split('-').map(Number);
+    const start = new Date(y, m - 1, d, 12);
+    const order = ids.map((id) => +/d(\d)$/.exec(id)[1]);
+    const at = order.indexOf(+sessionSel.value);
+    const rot = order.slice(at).concat(order.slice(0, at));
+    preview.innerHTML = rot.map((sl, i) => {
+      const dt = new Date(start.getTime() + i * 86400000);
+      return `${WEEKDAY_NAMES[dt.getDay()].slice(0, 3)} ${dt.getDate()} — ${getDay(pid, `w${week}d${sl}`).title}`;
+    }).join('<br>');
+  };
+  sessionSel.addEventListener('change', refresh);
+  dateIn.addEventListener('change', refresh);
+  refresh();
+  const quick = (label, n) => h('button', { class: 'btn sm grow', onclick: () => { dateIn.value = plus(n); refresh(); } }, label);
+
+  openSheet(
+    h('div', { class: 'h2', style: 'margin-bottom:2px' }, `▶ Start Week ${week} here`),
+    h('div', { class: 'small dim', style: 'margin-bottom:12px' },
+      'Choose the session that opens the week and the day it falls on. The rest of the week keeps its order, '
+      + 'and every week after starts on that weekday. Everything you logged stays.'),
+    h('div', { class: 'small', style: 'font-weight:700;margin-bottom:6px' }, 'First session'),
+    sessionSel,
+    h('div', { class: 'small', style: 'font-weight:700;margin:12px 0 6px' }, 'On'),
+    h('div', { class: 'row', style: 'gap:8px;margin-bottom:8px' }, quick('Today', 0), quick('Tomorrow', 1)),
+    dateIn,
+    preview,
+    h('button', {
+      class: 'btn primary block', style: 'margin-top:14px',
+      onclick: () => {
+        if (!dateIn.value) { toast('Pick a date'); return; }
+        const ok = startWeekHere(pid, week, +sessionSel.value, dateIn.value);
+        closeSheet();
+        toast(ok ? `Week ${week} starts ${fmtDate(new Date(`${dateIn.value}T12:00:00`))}` : 'Could not move the week');
+        rerender?.();
+      },
+    }, `Start Week ${week} here`),
+    h('button', { class: 'btn block', style: 'margin-top:8px', onclick: closeSheet }, 'Cancel'),
+  );
+}
+
+// --- repeat a week ---------------------------------------------------------------
+export function repeatWeekSheet(pid, week, rerender) {
+  const plan = repeatPlanForWeek(pid, week);
+  if (!plan) { toast('This week cannot be repeated right now'); return; }
+  const n = getProgram(pid).weeks;
+  openSheet(
+    h('div', { class: 'h2', style: 'margin-bottom:2px' }, `🔁 Repeat Week ${week}`),
+    h('div', { class: 'small dim', style: 'margin-bottom:12px' },
+      plan.when === 'now'
+        ? `A fresh copy of Week ${week} runs this week, at full volume.`
+        : `A fresh copy of Week ${week} runs right after it ends, at full volume.`),
+    h('div', { class: 'card', style: 'padding:12px' },
+      h('div', { class: 'small' }, `Week ${week} keeps everything you logged. The copy has its own days, so you log it fresh and the app shows last time’s weights as usual.`),
+      week < n ? h('div', { class: 'small', style: 'margin-top:8px' },
+        `Week ${week + 1} and everything after it moves a week later. Nothing is renumbered or skipped.`) : null),
+    h('button', {
+      class: 'btn primary block', style: 'margin-top:12px',
+      onclick: () => {
+        const b = insertRepeat(pid, week);
+        closeSheet();
+        if (!b) { toast('Could not repeat the week'); return; }
+        toast(`Week ${week} will repeat`);
+        rerender?.();
+      },
+    }, `Repeat Week ${week}`),
+    h('button', { class: 'btn block', style: 'margin-top:8px', onclick: closeSheet }, 'Cancel'),
   );
 }
 

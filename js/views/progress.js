@@ -14,6 +14,7 @@ import { boxDir } from '../fields.js';
 import { lineChart, barChart } from '../charts.js';
 import { jumpVolumeByWeek, spikeCheck, freestyleBlocks, FREESTYLE } from '../analytics.js';
 import { historySheet, programReportSheet } from './sheets.js';
+import { vbWeeklyTotals, VB_ROWS } from '../volleyball.js';
 
 export function renderProgress(rerender) {
   const pid = store.activePid();
@@ -35,9 +36,10 @@ export function renderProgress(rerender) {
     statuses.push({ i, id, p, rec });
     if (p.status === 'done') doneDays++;
     if (p.status === 'skipped') skippedDays++;
-    // any day that isn't a full rest day expects cardio — read off the day
-    // itself, since with your own arrangement the rest day can sit anywhere
-    if (getDay(pid, id)?.kind !== 'off' && i <= tIdx) {
+    // a day expects cardio when its session has a cardio block — read off the
+    // day itself, since with your own arrangement any session can sit anywhere
+    // (Re:Zero v2 dropped cardio; its older logged days still carry it)
+    if (getDay(pid, id)?.sections.some((x) => x.tag === 'cardio') && i <= tIdx) {
       cardioTotal++;
       if (rec?.auto || (rec && cardioTicked(pid, id, rec))) cardioDone++;
     }
@@ -79,13 +81,15 @@ export function renderProgress(rerender) {
     h('div', { class: 'stat' }, h('div', { class: 'v' }, `${adherence}%`), h('div', { class: 'k' }, 'adherence')),
     h('div', { class: 'stat' }, h('div', { class: 'v' }, `${weeksDone}`), h('div', { class: 'k' }, 'weeks done')),
     h('div', { class: 'stat' }, h('div', { class: 'v' }, `${skippedDays}`), h('div', { class: 'k' }, 'skipped')),
-    h('div', { class: 'stat' }, h('div', { class: 'v' }, `${Math.round((cardioDone / Math.max(1, cardioTotal)) * 100)}%`), h('div', { class: 'k' }, 'cardio')),
+    h('div', { class: 'stat' }, h('div', { class: 'v' }, cardioTotal ? `${Math.round((cardioDone / cardioTotal) * 100)}%` : '—'), h('div', { class: 'k' }, 'cardio')),
     h('div', { class: 'stat' }, h('div', { class: 'v' }, totalTime(statuses)), h('div', { class: 'k' }, 'gym time')),
   ));
 
   container.append(weeklyCompareCard(pid, curWeek));
   const jumpCard = jumpVolumeCard();
   if (jumpCard) container.append(jumpCard);
+  const vbCard = volleyballCard();
+  if (vbCard) container.append(vbCard);
 
   // phase timeline
   container.append(h('div', { class: 'card' },
@@ -289,6 +293,28 @@ function jumpVolumeCard() {
     fs.total ? h('div', { class: 'tiny faint', style: 'margin-top:8px' },
       `Freestyle blocks tapped out: ${fs.inRange}/${fs.total} inside the ${FREESTYLE.warn}–${FREESTYLE.cap} cap`
       + (fs.over ? ` · ${fs.over} over` : '') + (fs.under ? ` · ${fs.under} short` : '')) : null,
+  );
+}
+
+// --- volleyball wall sessions ----------------------------------------------------
+// Weekly totals from the volleyball card: hits by power, passes and sets by
+// height. Newest week first, up to eight weeks.
+function volleyballCard() {
+  const weeks = vbWeeklyTotals().slice(0, 8);
+  if (!weeks.length) return null;
+  const line = (w, k) => w[k].join(' / ');
+  return h('div', { class: 'card' },
+    h('div', { class: 'h2', style: 'font-size:14px;margin-bottom:2px' }, 'Volleyball'),
+    h('div', { class: 'tiny faint', style: 'margin-bottom:8px' },
+      'By calendar week · hits light / medium / hard · passes and sets low / medium / high'),
+    ...weeks.map((w, i) => h('div', { style: `padding:8px 0;${i ? 'border-top:1px solid var(--line)' : ''}` },
+      h('div', { class: 'row', style: 'align-items:baseline;gap:8px' },
+        h('div', { class: 'small grow', style: 'font-weight:700' },
+          `Week of ${w.monday.getDate()}/${w.monday.getMonth() + 1}`),
+        h('div', { class: 'tiny faint' }, `${w.sessions} session${w.sessions > 1 ? 's' : ''} · ${w.total} total`)),
+      ...VB_ROWS.map(({ k, label }) => h('div', { class: 'row tiny', style: 'gap:8px;margin-top:3px' },
+        h('div', { class: 'dim grow' }, label),
+        h('div', { style: 'font-weight:700;font-variant-numeric:tabular-nums' }, line(w, k)))))),
   );
 }
 

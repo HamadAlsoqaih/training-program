@@ -18,6 +18,7 @@ export { fmtSecs, schemeLabel, schemeSets } from './schemes.js';
 
 import { schemeSets, deloadSections } from './schemes.js';
 import { deloadIdParts, deloadBlock, isDeloadSlot } from './deload.js';
+import { prog } from './state.js';
 
 export { PROGRAM_LIST, PROGRAMS, DEFAULT_PROGRAM };
 
@@ -27,18 +28,31 @@ export const totalDays = (pid) => getProgram(pid).weeks * 7;
 export const phaseOf = (pid, week) =>
   getProgram(pid).phases.find((p) => week >= p.weeks[0] && week <= p.weeks[1]);
 
+// --- layout versions ---------------------------------------------------------
+// A program can change what sits inside its sessions (Re:Zero did, at v2).
+// Days logged before that carry `lv` on their record and keep being built from
+// the old layout, so every logged set stays on the exercise it was logged on.
+// lv 0 (or none) means "the current layout".
+const builderFor = (program, lv) =>
+  (lv && lv < (program.layoutVersion || 1) && program.legacyBuilds?.[lv]) || program.buildWeek;
+export const layoutOfRecord = (pid, rec) => {
+  const lv = rec?.lv || 0;
+  return lv && lv < (getProgram(pid).layoutVersion || 1) ? lv : 0;
+};
+const recordLv = (pid, dayId) => layoutOfRecord(pid, prog(pid)?.days?.[dayId]);
+
 // --- week resolution (cached: building a week allocates a lot of objects) ---
 const weekCache = new Map();
 
-export function getWeek(pid, week) {
-  const key = `${pid}:${week}`;
+export function getWeek(pid, week, lv = 0) {
+  const key = `${pid}:${week}:${lv || 0}`;
   const hit = weekCache.get(key);
   if (hit) return hit;
 
   const program = getProgram(pid);
   if (week < 1 || week > program.weeks) return null;
 
-  const days = program.buildWeek(week).map((day) => ({
+  const days = builderFor(program, lv)(week).map((day) => ({
     ...day, pid, week, id: `w${week}d${day.d}`,
   }));
   const result = {
@@ -51,13 +65,16 @@ export function getWeek(pid, week) {
   return result;
 }
 
-export function getDay(pid, dayId) {
-  if (deloadIdParts(dayId)) return getDeloadDay(pid, dayId);
+// lv: the layout to build from. Left out, it comes from the day's own record;
+// an earlier run passes its record's lv explicitly.
+export function getDay(pid, dayId, lv) {
+  if (lv === undefined) lv = recordLv(pid, dayId);
+  if (deloadIdParts(dayId)) return getDeloadDay(pid, dayId, lv);
   const pm = /^e([1-9])d([1-7])$/.exec(dayId || '');
-  if (pm) return getPrepDay(pid, dayId, +pm[1], +pm[2]);
+  if (pm) return getPrepDay(pid, dayId, +pm[1], +pm[2], lv);
   const m = /^w(\d+)d([1-7])$/.exec(dayId || '');
   if (!m) return null;
-  const week = getWeek(pid, +m[1]);
+  const week = getWeek(pid, +m[1], lv);
   return week ? week.days[+m[2] - 1] : null;
 }
 
@@ -70,20 +87,21 @@ export function getDay(pid, dayId) {
 // dayExercises() WeakMap re-flattens the day on every render.
 const deloadCache = new Map();
 
-export function getDeloadDay(pid, dayId) {
+export function getDeloadDay(pid, dayId, lv = 0) {
   const parts = deloadIdParts(dayId);
   const block = parts && deloadBlock(parts.block, pid);
   if (!block) return null;
-  const key = `${pid}:${dayId}`;
+  const key = `${pid}:${dayId}:${lv || 0}`;
   const hit = deloadCache.get(key);
   if (hit && hit.block === block) return hit.day;
   // position → session, as frozen when the block was inserted (older blocks
   // predate free arrangement, where position and slot were the same)
   const slot = block.slots ? block.slots[parts.d - 1] : parts.d;
-  const src = getDay(pid, `w${block.week}d${slot}`);
+  const src = getDay(pid, `w${block.week}d${slot}`, lv || 0);
   if (!src) return null;
 
-  const light = isDeloadSlot(block, parts.d);
+  // a repeated week is a full copy: never light
+  const light = !block.repeat && isDeloadSlot(block, parts.d);
   const day = {
     ...src,
     id: dayId,
@@ -91,7 +109,9 @@ export function getDeloadDay(pid, dayId) {
     deload: block.id,
     deloadWeek: block.week,
     light,
-    title: light ? `Deload — ${src.title}` : `${src.title} — before the deload`,
+    repeat: !!block.repeat,
+    title: block.repeat ? `Repeat — ${src.title}`
+      : light ? `Deload — ${src.title}` : `${src.title} — before the deload`,
     sections: light ? deloadSections(src.sections) : src.sections,
   };
   deloadCache.set(key, { block, day });
@@ -102,9 +122,9 @@ export function getDeloadDay(pid, dayId) {
 // A prep day is that Week 1 session again, under its own id so its log never
 // mixes with the real Week 1. The lighter volume is applied in plannedDay().
 const prepCache = new Map();
-function getPrepDay(pid, dayId, n, slot) {
-  const key = `${pid}:${dayId}`;
-  const src = getDay(pid, `w1d${slot}`);
+function getPrepDay(pid, dayId, n, slot, lv = 0) {
+  const key = `${pid}:${dayId}:${lv || 0}`;
+  const src = getDay(pid, `w1d${slot}`, lv || 0);
   if (!src) return null;
   const hit = prepCache.get(key);
   if (hit && hit.src === src) return hit.day;

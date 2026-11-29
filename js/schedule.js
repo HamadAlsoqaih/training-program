@@ -370,6 +370,6 @@ export function dayLabel(pid, dayId) {
   const date = dateForId(dayId, pid);
   const wd = date ? WEEKDAY_NAMES[date.getDay()] : weekdayName(d.d, d.week, pid);
   if (d.prep) return `Prep ${d.prep} · ${wd}`;
-  if (d.deload) return `Deload · ${wd}`;
+  if (d.deload) return `${d.repeat ? 'Repeat' : 'Deload'} · ${wd}`;
   return `Week ${d.week} · ${wd}`;
 }

@@ -1,17 +1,21 @@
 // ============================================================================
 // rezero.js — "Re:Zero" — a 4-day upper/lower split built around a knee and a
 // back that need managing: push/pull twice a week with the shoulder rehab
-// block, two lower days that move from tolerance work to power across three
-// phases, and the PJF core/mobility block after each upper day.
+// block, and two lower days that move from tolerance work to power across
+// three phases.
 //
-// Weekly schedule (Saudi week, Saturday first):
-//   D1 Sat  Upper A — Push + Mini Pull       → Core/Mobility
-//   D2 Sun  Rest + steps
-//   D3 Mon  Lower B — Squat focus            → Cardio
-//   D4 Tue  Upper B — Pull + Mini Push       → Core/Mobility
-//   D5 Wed  Rest + steps, then VO2 max from Phase 2
-//   D6 Thu  Rest + steps
-//   D7 Fri  Lower A — Hinge focus            → Cardio
+// Slots (v2 — the current layout):
+//   D1  Upper A — Push + Mini Pull (short warm-up + rehab)
+//   D2  Rest + steps; from Week 3 an OPTIONAL volleyball day: full warm-up →
+//       volleyball wall work → full rehab → arms + side delts → core if it
+//       was skipped on Lower B
+//   D3  Lower B — Squat focus → optional core (the week's core block)
+//   D4  Upper B — Pull + Mini Push (short warm-up + rehab)
+//   D5  Rest + steps
+//   D6  Rest + steps
+//   D7  Lower A — Hinge focus
+// v1 (core after each upper day, cardio after lower days, VO2 from Phase 2)
+// stays below as buildWeekV1 for days logged before the change.
 //
 // Lower-body phases: 1 = weeks 1–4, 2 = weeks 5–8, 3 = weeks 9–12. The core
 // block follows PJF's own progression and is imported from p12.js for weeks
@@ -195,13 +199,15 @@ export const PHASES = [
 
 const BADGES = {
   4: 'Jump test at the end of this week — countermovement jump, best of 3.',
-  5: 'PHASE 2 — only move up if squat pain stayed ≤2/10 for two straight weeks and the back is quiet. Trap bar replaces the RDL, sprints start, and the Wednesday VO2 session begins.',
+  5: 'PHASE 2 — only move up if squat pain stayed ≤2/10 for two straight weeks and the back is quiet. Trap bar replaces the RDL and sprints start. A week short of that? Use “Repeat this week” on Week 4.',
   8: 'Jump test at the end of this week.',
-  9: 'PHASE 3 — only move up with a pain-free back squat of 0.8× your bodyweight for 5 reps (e.g. 64 kg at 80 kg) and no knee pain on jumps. A 1–2 week delay here is normal and fine.',
+  9: 'PHASE 3 — only move up with a pain-free back squat of 0.8× your bodyweight for 5 reps (e.g. 64 kg at 80 kg) and no knee pain on jumps. A 1–2 week delay here is normal and fine — use “Repeat this week” on Week 8.',
   12: 'Final jump test at the end of this week.',
 };
 
-function buildWeek(week) {
+// The layout before v2 — kept so days logged on it still show exactly what
+// you trained (see layoutVersion below).
+function buildWeekV1(week) {
   const p = phaseOfWeek(week);
   const testWeek = week === 4 || week === 8 || week === 12;
   const upperTail = (arms) => {
@@ -226,6 +232,82 @@ function buildWeek(week) {
   ];
 }
 
+
+// --- v2 layout ------------------------------------------------------------
+// Upper days: a shorter warm-up and rehab (the loaded kettlebell work and the
+// rotator-cuff/pull-apart warm-ups stay at 2 sets) and no core. Core moves to
+// the end of Lower B as an optional block, cardio and VO2 are gone, and from
+// Week 3 an optional volleyball day sits in slot 2.
+const warmupShort = () => ({
+  title: 'Shoulder Band Warm-Up', tag: 'warmup', items: [
+    it('sa_pulldown', sr(1, 10), 15),
+    it('cb_sa_pulldown', sr(1, 10), 15),
+    it('band_er', sr(2, 10), 15),
+    it('band_ir', sr(2, 10), 15),
+    it('band_pullapart', sr(2, 10), 15),
+    it('oh_pullapart', sr(2, 10), 15),
+    it('spike_pull', sr(1, 10), 15),
+    it('oh_iso_hold', time(1, 30), 15),
+  ],
+});
+const rehabShort = () => ({
+  title: 'Rehab', tag: 'rehab', items: [
+    it('bu_kb_press', sr(2, 10), 45),
+    it('bu_kb_hold', sr(2, 10), 45),
+    it('kb_bu_walk', time(2, 30), 45),
+    it('steering_wheels', sr(1, 10), 30),
+    it('wall_slide', sr(1, 10), 30),
+    it('wall_clock', sr(1, 10), 30),
+    it('scap_pushup', sr(1, 10), 30),
+    it('banded_complex', sr(1, 10), 30),
+    it('bo_sa_raise', sr(1, 10), 30),
+  ],
+});
+
+// Optional core: none of it is needed to finish the day.
+const optionalCore = (week, note) => {
+  const c = coreFor(week);
+  return { ...c, title: 'Core & Mobility (optional)', items: c.items.map((x) => ({ ...x, opt: true, note: x.note || note })) };
+};
+const CORE_LB = 'Your core for the week — or do it on the volleyball day instead';
+const CORE_VB = 'Only if you skipped core on Lower B this week';
+
+const volleyball = () => ({
+  title: 'Volleyball', tag: 'skill', items: [
+    it('vb_wall', sr(1, 1), 0, { note: 'Light work. Stop the moment the shoulder feels tired or not right.' }),
+  ],
+});
+const thursdayArms = () => ({
+  title: 'Arms & Side Delts', tag: 'arms', items: [
+    it('biceps', sr(3, 12), 0, { ss: 'varms', note: `${R812}. Stop 1–2 reps short of failure.` }),
+    it('triceps', sr(3, 12), 60, { ss: 'varms', note: R812 }),
+    it('lateral_raise', sr(3, 12), 60, { note: `${R812}. Stop 1–2 reps short of failure.` }),
+  ],
+});
+
+export const VB_FROM_WEEK = 3;
+
+function buildWeekV2(week) {
+  const testWeek = week === 4 || week === 8 || week === 12;
+  const upper = (push) => [warmupShort(), rehabShort(),
+    push ? upperA() : upperB(), push ? armsPush() : armsPull()];
+  const vb = week >= VB_FROM_WEEK;
+  return [
+    { d: 1, title: 'Upper A — Push + Mini Pull', kind: 'upper', sections: upper(true) },
+    vb
+      ? { d: 2, title: 'Volleyball (optional) → Rehab → Arms', kind: 'skill', optional: true,
+          sections: [warmup(), volleyball(), rehab(), thursdayArms(), optionalCore(week, CORE_VB)] }
+      : { d: 2, title: 'Rest + steps', kind: 'off', sections: [] },
+    { d: 3, title: 'Lower B — Squat focus → Core (optional)', kind: 'strength',
+      sections: [lowerB(week), optionalCore(week, CORE_LB)] },
+    { d: 4, title: 'Upper B — Pull + Mini Push', kind: 'upper', sections: upper(false) },
+    { d: 5, title: 'Rest + steps', kind: 'off', sections: [] },
+    { d: 6, title: 'Rest + steps', kind: 'off', sections: [] },
+    { d: 7, title: 'Lower A — Hinge focus', kind: 'strength',
+      sections: testWeek ? [lowerA(week), jumpTest()] : [lowerA(week)] },
+  ];
+}
+
 export default {
   id: 'rz',
   name: 'Re:Zero',
@@ -233,24 +315,28 @@ export default {
   weeks: 12,
   phases: PHASES,
   badges: BADGES,
-  buildWeek,
+  buildWeek: buildWeekV2,
+  // v2 changed what sits inside the sessions. Days logged before the change
+  // keep the v1 layout (their records carry lv: 1), so nothing you logged moves.
+  layoutVersion: 2,
+  legacyBuilds: { 1: buildWeekV1 },
   // Saudi week: Day 1 is Saturday.
   defaultDayMap: { 1: 6, 2: 0, 3: 1, 4: 2, 5: 3, 6: 4, 7: 5 },
   daySlots: [
-    'Upper A — Push + Mini Pull → Core',
+    'Upper A — Push + Mini Pull',
+    'Rest + steps / Volleyball (optional, from Week 3)',
+    'Lower B — Squat focus → Core (optional)',
+    'Upper B — Pull + Mini Push',
     'Rest + steps',
-    'Lower B — Squat focus → Cardio',
-    'Upper B — Pull + Mini Push → Core',
-    'Rest + steps / VO2 Max',
     'Rest + steps',
-    'Lower A — Hinge focus → Cardio',
+    'Lower A — Hinge focus',
   ],
   nutrition: [
     ['Calories', '2,500 / day'],
     ['Protein', '180–200 g / day'],
     ['Creatine', '5 g / day'],
     ['Omega-3, magnesium glycinate, ashwagandha', 'Continue current dose'],
-    ['Steps', 'Daily, every day'],
+    ['Steps', '10,000 a day'],
   ],
   notes: [
     'Upper progression: 8–10 reps (arms 8–12), the heaviest weight with no pain. Under 8 reps means too heavy. Add weight only when every set hits the top of the range.',
@@ -266,8 +352,12 @@ export default {
     'Back guardrail: any flare-up means one step back on the hinge exercises for a week. Trap bar only after 2 quiet weeks. If the lower back complains in core, modify Leg Lowers, PNF V Sit and Supine Kick Over first.',
     'Phase entry: Phase 2 needs squat pain ≤2/10 for two straight weeks with a quiet back. Phase 3 needs a pain-free back squat of 0.8× bodyweight for 5 reps and no knee pain on jumps — a 1–2 week delay is expected.',
     'Jump test: countermovement jump at the end of weeks 4, 8 and 12 (iPhone Measure, best of 3).',
-    'VO2 max (Wednesday, from Phase 2): bike or rower, not running. 8–10 min easy warm-up, 4 min at 90–95% of max heart rate with 3 min easy between, 5 min cool-down. Start at 3 intervals; go to 4 once two sessions at 3 hit the target heart rate. Start it only if Phase 1 went well — otherwise wait for Phase 3.',
-    'Deload week: lifts follow the app’s deload rule; jumps, landings and sprints drop to 1 easy set, and skip the VO2 session that week.',
-    'Time caps: about 2 h a session, with Friday and Saturday allowed up to 2.5 h.',
+    'Upper days: warm-up and rehab are short — the band external/internal rotation, both pull-aparts and the three kettlebell drills stay at 2 sets, everything else 1 set. The full versions run on the volleyball day.',
+    'Core: once a week. It sits at the end of Lower B (optional); if you skip it there, do it on the volleyball day instead.',
+    'Volleyball day (optional, from Week 3): full warm-up → 15 min wall work → full rehab → biceps/triceps superset and lateral raises, 1–2 reps short of failure. Log hits by power (light / medium / hard) and passes and sets by height. Stop hitting the moment the shoulder feels tired or not right. No time? Tap “Rest instead”.',
+    'No VO2 session and no post-lift incline walk in this program — 10,000 steps a day covers it. Conditioning comes in the volleyball preparation block.',
+    'Repeat a week: if you miss a phase entry, “Repeat this week” in the Program tab gives you a fresh copy of the week and pushes everything after it back a week.',
+    'Deload week: lifts follow the app’s deload rule; jumps, landings and sprints drop to 1 easy set. Plan one around weeks 6–8, when you feel you need it.',
+    'Time caps: upper days about 1:30, lower days about 1:00–1:20, the volleyball day about 1:20.',
   ],
 };

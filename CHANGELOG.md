@@ -4,6 +4,46 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## v18 — Re:Zero v2, Start Week here, Repeat this week, volleyball card
+
+**Re:Zero, new layout**
+- **Upper A / Upper B:** short warm-up (band external and internal rotation,
+  band pull-apart and overhead pull-apart at 2 sets, the rest 1 set) and short
+  rehab (the three bottoms-up kettlebell drills at 2 sets, the rest 1 set). No
+  core on these days any more.
+- **Lower B** ends with the week's core block, **optional**.
+- **Lower A / Lower B:** no post-lift incline walk. **No VO2 session** at all.
+- **Optional volleyball day from Week 3** (slot 2): full warm-up → volleyball
+  wall session → full rehab → biceps/triceps superset + lateral raises → core
+  (only if you skipped it on Lower B). "😴 Rest instead" closes it as a rest day.
+- **Days you already logged keep the old layout** — every set stays on the
+  exercise it was logged on, in history, PRs and "last time". Each record now
+  remembers the layout it was logged on (`lv`); restarting the program, or any
+  day not logged yet, uses the new one.
+
+**Volleyball card**
+- Three rows typed in: Hits (light / medium / hard), Forearm passes and
+  Overhead sets (low / medium / high). Last session's number sits under every
+  box; Progress shows weekly totals.
+
+**▶ Start Week N here** (Program tab → a week)
+- Pick the session that opens the week and the date. The week keeps its order,
+  rotated so that session comes first, and every week after starts on that
+  weekday. Earlier weeks keep their own days; an empty rest day that lands behind
+  you is closed as rested.
+
+**🔁 Repeat this week** (Program tab → a week)
+- A full-volume copy of the week, right after it (or this week, if last week
+  is the one to repeat and nothing is logged yet). The original week keeps its
+  logs; everything after moves back a week. Removable while nothing is logged
+  on it.
+
+**Other**
+- Cardio adherence counts only days that actually have a cardio block.
+- An all-optional section no longer folds away with a tick before you start it.
+
+---
+
 ## v17 — Re:Zero Phase 3 entry scaled to bodyweight
 
 - Re:Zero's Phase 3 entry is now a pain-free back squat of **0.8× bodyweight

@@ -705,3 +705,13 @@ html.sorting-now, html.sorting-now * { -webkit-user-select: none !important; use
 .numbox.nudge { animation: nudge .3s; }
 @keyframes nudge { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 .loginputs .numbox { width: 100%; min-width: 0; }
+
+/* --- volleyball card --------------------------------------------------- */
+.vbwrap { margin-top: 10px; }
+.vbrow { margin-top: 8px; }
+.vblabel { font-weight: 700; font-size: 13px; margin-bottom: 4px; }
+.vbcells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.vbcell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.vbcell .numbox { width: 100%; min-width: 0; height: 46px; border-radius: 12px;   background: var(--bg2); border: 1.5px solid var(--line);   text-align: center; font-weight: 700; font-size: 15px;   -moz-appearance: textfield; appearance: textfield; width: 100%; min-width: 0; text-align: center; }
+.vbcell .numbox:focus { outline: none; border-color: var(--accent); }
+.vblast { text-align: center; }

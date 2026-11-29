@@ -44,7 +44,7 @@ export function buildProgramReport(pid) {
     if (p.status === 'done') { daysDone++; streak++; longestStreak = Math.max(longestStreak, streak); }
     else if (p.status === 'skipped') { daysSkipped++; streak = 0; }
     else streak = 0;
-    if (getDay(pid, id)?.kind !== 'off') cardioTotal++;
+    if (getDay(pid, id)?.sections.some((x) => x.tag === 'cardio')) cardioTotal++;
     if (rec?.cardioDone) { cardio++; weekly[w].cardioSessions++; }
     if (rec?.elapsedMs && !rec.auto) { gymMs += rec.elapsedMs; weekly[w].gymTimeMin += Math.round(rec.elapsedMs / 60000); }
     if (rec?.note) notes.push({ dayId: id, date: isoOrNull(dateForIndex(i, pid)), note: rec.note });

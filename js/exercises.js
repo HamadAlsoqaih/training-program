@@ -59,6 +59,7 @@ export const EX = {
   hip_thrust:        { name: 'Hip Thrust' },
   leg_press:         { name: 'Leg Press' },
   volleyball:        { name: 'Volleyball Wall Practice', noload: true, note: 'Optional — skip if fatigued', yq: 'volleyball wall drills' },
+  vb_wall:           { name: 'Volleyball Wall Session', noload: true, vb: true, yq: 'volleyball wall drills spiking passing setting' },
   // --- Plyo & mobility (shared) ---
   dyn_warmup:        { name: 'Dynamic Warmup', noload: true, mux: 'utOMUhIP00T2TThrZmeV3jkrhlufCNd3TxcJrOv7rXcQ', yq: 'dynamic warm up routine jumping athletes' },
   mech_primer:       { name: 'Mechanics Primer', noload: true, mux: 'SHdiVJT47xeY0122f9GCHu01cSzQhTrygzkoWOgK6kcnE', yq: 'jump mechanics primer drill' },

@@ -10,12 +10,12 @@
 //                  (this is what keeps a 25-exercise day fast on a phone).
 //  * completion cascade: set → exercise → day → week.
 // ============================================================================
-import { getDay, getWeek, dayExercises, phaseOf, totalDays, totalWeeks, PROGRAM_LIST } from './program.js';
+import { getDay, getWeek, dayExercises, phaseOf, totalDays, totalWeeks, PROGRAM_LIST, layoutOfRecord } from './program.js';
 import { schemeSets } from './schemes.js';
 import * as store from './state.js';
 import {
   indexToId, idToIndex, dateForIndex, todayId, todaySlot, timeForDayId,
-  isDeloadId, deloadIdParts, deloadDayId, deloadBlocks, realToday, toISO, mapForWeek,
+  isDeloadId, deloadIdParts, deloadDayId, deloadBlocks, realToday, toISO, mapForWeek, calIndexOf,
   weekIdsInOrder, dateForId, saveWeekArrangement,
 } from './schedule.js';
 
@@ -69,7 +69,7 @@ export function plannedDay(pid, dayId) {
 
 // The same, for any record — also one from an earlier, archived run.
 function buildPlanned(pid, dayId, rec, easy) {
-  const day = getDay(pid, dayId);
+  const day = getDay(pid, dayId, layoutOfRecord(pid, rec));
   if (!day) return null;
   const plan = rec?.plan || {};
   const byKey = new Map(dayExercises(day).map((e) => [e.key, e]));
@@ -139,7 +139,7 @@ function buildHistoryIndex() {
           if (!blk) continue;
           const slot = blk.slots ? blk.slots[k.d - 1] : k.d;
           planned = buildPlanned(pid, `w${blk.week}d${slot}`, rec, false);
-          oldLight = k.d >= blk.d0;
+          oldLight = !blk.repeat && k.d >= blk.d0;
         } else {
           const easy = /^e[1-9]d/.test(dayId) || (!!src.setup.easyStart && /^w[12]d/.test(dayId));
           planned = buildPlanned(pid, dayId, rec, easy);
@@ -422,13 +422,14 @@ export function setLog(pid, dayId, entry, setIdx, patch) {
   });
 }
 
-export function completeSection(pid, dayId, entries) {
+// includeOpt: tick optional exercises too (a section that is ALL optional)
+export function completeSection(pid, dayId, entries, { includeOpt = false } = {}) {
   let just = false;
   store.update((s) => {
     const d = dayRec(s, pid, dayId);
     clearAssumed(d);
     for (const e of entries) {
-      if (e.item.opt || e.skipped) continue;
+      if ((e.item.opt && !includeOpt) || e.skipped) continue;
       const ex = exRec(d, e.key);
       for (let i = 0; i < e.sets; i++) ex.sets[i] = { ...(ex.sets[i] || {}), done: true, loggedAt: Date.now() };
     }
@@ -701,6 +702,52 @@ export function insertDeload(pid = store.activePid(), now = new Date()) {
   return created;
 }
 
+// ---------------------------------------------------------------------------
+// Repeat a week
+// ---------------------------------------------------------------------------
+// Missed a phase entry (or just want another go)? A repeat is a full-volume
+// copy of a program week, spliced into the calendar right after it — the same
+// machinery as a deload block, never light. Program indices never move: the
+// original week keeps everything you logged, the copy has its own day ids
+// ("k3d1"…), and every later week moves back by 7 days.
+//
+// Which week can be repeated:
+//   * the week you are in — the copy starts the day after it ends;
+//   * the week just finished, while today's week has nothing logged yet — the
+//     copy takes over this calendar week, starting from its first day.
+export function repeatPlanFor(pid = store.activePid(), now = new Date()) {
+  const slot = todaySlot(pid, now);
+  if (slot.state !== 'active' || slot.deload || slot.prep) return null;
+  const cw = Math.floor(slot.index / 7) + 1;
+  const n = totalWeeks(pid);
+  const thisWeekTouched = Array.from({ length: 7 }, (_, p) => indexToId((cw - 1) * 7 + p, pid))
+    .some((id) => dayTouched(pid, id));
+  const out = [];
+  if (cw < n) out.push({ week: cw, at: cw * 7, when: 'next' });
+  if (cw > 1 && !thisWeekTouched) out.push({ week: cw - 1, at: (cw - 1) * 7, when: 'now' });
+  return out.length ? out : null;
+}
+export const repeatPlanForWeek = (pid, week, now = new Date()) =>
+  (repeatPlanFor(pid, now) || []).find((x) => x.week === week) || null;
+
+export function insertRepeat(pid, week, now = new Date()) {
+  const plan = repeatPlanForWeek(pid, week, now);
+  if (!plan) return null;
+  let created = null;
+  store.update((s) => {
+    const p = s.programs[pid];
+    const list = p.setup.deloads || (p.setup.deloads = []);
+    const id = [...list, ...(p.runs || []).flatMap((r) => r.setup?.deloads || [])]
+      .reduce((m, b) => Math.max(m, b.id), 0) + 1;
+    // the week's order as it stands now, frozen — the copy is a fixed event
+    const slots = Array.from({ length: 7 }, (_, pos) =>
+      +/d(\d)$/.exec(indexToId((plan.week - 1) * 7 + pos, pid))[1]);
+    created = { id, week: plan.week, at: plan.at, d0: 1, slots, repeat: true, startedAt: Date.now() };
+    list.push(created);
+  });
+  return created;
+}
+
 // Did you actually log anything on the block's deload sessions? (Days carried
 // over from before the deload don't count — removing the block moves them back.)
 export function deloadHasWork(pid, block) {
@@ -875,4 +922,70 @@ export function saveUsualWeek(pid, map, now = new Date()) {
   const from = touched ? cw + 1 : cw;
   saveWeekArrangement(pid, from, map, 'every');
   return from;
+}
+
+// ---------------------------------------------------------------------------
+// Start Week N here
+// ---------------------------------------------------------------------------
+// "This session starts Week N, on this date." The week keeps the order its
+// sessions are in now, rotated so the chosen session comes first, and from Week
+// N on your week starts on that date's weekday. Earlier weeks keep their own
+// arrangement — every logged day keeps its record, and its date only moves if
+// it sat on the one weekday that now belongs to the following week.
+//
+// Which weeks can start here: the week you are in and the next one (Week 1
+// while you are in prep weeks).
+export function startWeekChoices(pid = store.activePid(), now = new Date()) {
+  const slot = todaySlot(pid, now);
+  if (slot.state !== 'active' || slot.deload) return [];
+  if (slot.prep) return [1];
+  const cw = Math.floor(slot.index / 7) + 1;
+  return [cw, cw + 1].filter((w) => w >= 1 && w <= totalWeeks(pid));
+}
+
+export function startWeekHere(pid, week, slot, dateISO) {
+  const [y, m, d] = dateISO.split('-').map(Number);
+  const date = new Date(y, m - 1, d, 12);
+  const ws = date.getDay();
+  const order = weekIdsInOrder(week, pid).map((id) => +/d(\d)$/.exec(id)[1]);
+  const at = order.indexOf(slot);
+  if (at < 0) return false;
+  const rotated = order.slice(at).concat(order.slice(0, at));
+  const map = {};
+  rotated.forEach((sl, p) => { map[sl] = (ws + p) % 7; });
+  // earlier weeks keep the arrangement they really had
+  const keep = Array.from({ length: Math.max(0, week - 1) }, (_, i) => ({ from: i + 1, map: { ...mapForWeek(i + 1, pid) } }));
+  const prepFrozen = store.setupOf(pid).prepWeeks && !store.setupOf(pid).prepMap ? { ...mapForWeek(1, pid) } : null;
+  // The anchor is read as a calendar slot, so a deload or repeat block before
+  // this week shifts it: move the anchor back by those weeks to land Day 1 on
+  // `date` exactly.
+  const shift = calIndexOf((week - 1) * 7, pid) - (week - 1) * 7;
+  const anchor = new Date(y, m - 1, d - shift, 12);
+  store.update((s) => {
+    const su = s.programs[pid].setup;
+    if (prepFrozen) su.prepMap = prepFrozen;
+    // one entry per earlier week is exact and survives the new week start
+    su.mapHistory = keep.concat([{ from: week, map }]);
+    su.dayMap = { ...map };
+    su.weekStart = ws;
+    su.anchorDate = toISO(anchor);
+    su.anchorDay = `w${week}d${slot}`;
+    // one-off arrangements are folded into the per-week entries above
+    su.weekMaps = {};
+    su.weekSwaps = {};
+  });
+  // An empty REST day of an earlier week can land behind you after the move
+  // (its weekday now opens the next week). It was a rest day either way, so it
+  // is marked as rested rather than flagged as a missed day.
+  store.update((s) => {
+    const p = s.programs[pid];
+    for (let i = 0; i < (week - 1) * 7; i++) {
+      const id = indexToId(i, pid);
+      const rec = p.days[id];
+      if (getDay(pid, id)?.kind !== 'off' || rec?.status) continue;
+      if (!rec) p.days[id] = { status: 'done', auto: true, ex: {} };
+      else { rec.status = 'done'; rec.finishedAt = rec.finishedAt || Date.now(); }
+    }
+  });
+  return true;
 }

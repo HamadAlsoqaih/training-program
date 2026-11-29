@@ -16,7 +16,7 @@ offline at the gym.
 | **15-Week Program** | 15 weeks · 4 phases | Volleyball strength, plyometrics & shoulder rehab |
 | **12-Week Vert Code** | 12 weeks · 4 phases | another program on the same weekly template |
 | **12-Week+** | 12 weeks · 4 phases | Plyo + strength day + push/pull twice a week + shoulder rehab |
-| **Re:Zero** | 12 weeks · 3 phases | 4-day upper/lower · push/pull + shoulder rehab · lower body tolerance → power |
+| **Re:Zero** | 12 weeks · 3 phases | 4-day upper/lower · push/pull + shoulder rehab · lower body tolerance → power · optional volleyball day from Week 3 |
 
 Each program brings its own weekday layout (12-Week+ runs Friday → Thursday) and
 keeps its own schedule and progress; the Today tab follows whichever
@@ -40,6 +40,10 @@ one is active. Logged weights are shared, so your numbers carry across.
   itself, and one button collapses or opens the lot.
 - **Hold a single set to skip it** — the exercise still completes without it,
   and the skipped set never counts as volume.
+- **▶ Start Week N here**: pick the session that opens a week and its date;
+  every week after starts on that weekday.
+- **🔁 Repeat this week**: a full copy of the week runs again before the next
+  one — for a missed phase entry.
 - **Insert a deload week** at any point: it starts today, runs to the end of the
   week, mirrors the same sessions at one set and ~60% weight, then the week
   replays in full. Nothing renumbers, and a banner suggests one when you've gone
@@ -98,6 +102,7 @@ node tests/fidelity.mjs       # verify both programs against their source tables
 node tests/schedule.mjs       # anchors, future starts, finished programs
 node tests/analytics.mjs      # jump volume bucketing and the spike warning
 node tests/deload.mjs         # inserted deload weeks, and the boundary cases
+node tests/rezero.mjs         # Re:Zero v2 layout freeze, start week here, repeat week, volleyball
 node scripts/gen-icons.mjs    # regenerate icons (generated, not committed)
 ```
 

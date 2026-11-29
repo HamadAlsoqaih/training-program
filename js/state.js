@@ -48,7 +48,12 @@ const emptyProgram = () => ({
 const DEFAULTS = () => ({
   version: 2,
   activeProgram: DEFAULT_PROGRAM,
-  programs: Object.fromEntries(PROGRAM_LIST.map((p) => [p.id, emptyProgram()])),
+  // a brand-new bucket starts on the program's current layout (nothing to freeze)
+  programs: Object.fromEntries(PROGRAM_LIST.map((p) => {
+    const b = emptyProgram();
+    if (p.layoutVersion > 1) b.setup.layoutV = p.layoutVersion;
+    return [p.id, b];
+  })),
   session: null,
   settings: {
     sound: true, wakeLock: true, autoRest: true,
@@ -100,6 +105,7 @@ function hydrate(saved) {
       runs: Array.isArray(s.runs) ? s.runs : [],
     };
   }
+  freezeLayouts(programs);
   return {
     ...base, ...saved,
     programs,
@@ -107,6 +113,26 @@ function hydrate(saved) {
     activeProgram: PROGRAM_LIST.some((p) => p.id === saved.activeProgram)
       ? saved.activeProgram : DEFAULT_PROGRAM,
   };
+}
+
+// A program that changes what sits inside its sessions bumps `layoutVersion`.
+// Every day already on record (this run and earlier runs) is stamped with the
+// layout it was logged on, so it keeps showing — and indexing — exactly the
+// exercises you trained. Days without a stamp use the current layout.
+function freezeLayouts(programs) {
+  for (const p of PROGRAM_LIST) {
+    const target = p.layoutVersion || 1;
+    const b = programs[p.id];
+    if (!b || target <= 1) continue;
+    const cur = b.setup.layoutV || 1;
+    if (cur >= target) continue;
+    const stamp = (days) => {
+      for (const rec of Object.values(days || {})) if (rec && typeof rec === 'object' && !rec.lv) rec.lv = cur;
+    };
+    stamp(b.days);
+    for (const r of b.runs || []) stamp(r.days);
+    b.setup = { ...b.setup, layoutV: target };
+  }
 }
 
 // v1 → v2: the old single-program save becomes the 15-week program's bucket.

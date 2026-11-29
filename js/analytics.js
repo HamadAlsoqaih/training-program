@@ -188,6 +188,7 @@ function weekAfterLastDeload(pid, curWeek) {
     if (+w <= curWeek && String(badges[w]).includes('DELOAD')) resume = Math.max(resume, +w + 1);
   }
   for (const b of deloadBlocks(pid)) {
+    if (b.repeat) continue;                                      // a repeated week is not a deload
     if (b.week <= curWeek) resume = Math.max(resume, b.week);   // the week replays after it
   }
   return resume;

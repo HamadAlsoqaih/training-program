@@ -60,13 +60,24 @@ const Z = 'rz';
 eq('Re:Zero 12 weeks', totalWeeks(Z), 12);
 eq('Re:Zero has 3 phases', PROGRAMS[Z].phases.length, 3);
 eq('Re:Zero day 1 is Saturday', PROGRAMS[Z].defaultDayMap[1], 6);
-// weekly shape: 2 upper, 2 lower, 3 rest (Wed becomes VO2 from phase 2)
-eq('Re:Zero Sun is a rest day', D(Z,'w1d2').sections.length, 0);
-eq('Re:Zero Thu is a rest day', D(Z,'w1d6').sections.length, 0);
-eq('Re:Zero Wed rests in phase 1', D(Z,'w1d5').sections.length, 0);
-eq('Re:Zero Wed is VO2 from phase 2', !!find(D(Z,'w5d5'), 'vo2_interval'), true);
-eq('Re:Zero VO2 starts at 3 intervals', sch(D(Z,'w5d5'), 'vo2_interval'), '3×4:00');
-eq('Re:Zero VO2 goes to 4 in phase 3', sch(D(Z,'w9d5'), 'vo2_interval'), '4×4:00');
+// weekly shape (v2): 2 upper, 2 lower, rest — no VO2 at all; slot 2 becomes
+// the optional volleyball day from Week 3
+eq('Re:Zero slot 2 rests in weeks 1-2', D(Z,'w2d2').sections.length, 0);
+eq('Re:Zero slot 6 is a rest day', D(Z,'w1d6').sections.length, 0);
+eq('Re:Zero slot 5 rests in phase 1', D(Z,'w1d5').sections.length, 0);
+eq('Re:Zero slot 5 still rests in phase 2 (no VO2)', D(Z,'w5d5').sections.length, 0);
+eq('Re:Zero no VO2 anywhere', allDayIds(Z).some((id) => find(D(Z, id), 'vo2_interval')), false);
+eq('Re:Zero no incline walk anywhere', allDayIds(Z).some((id) => find(D(Z, id), 'incline_walk')), false);
+eq('Re:Zero volleyball day from week 3', !!find(D(Z,'w3d2'), 'vb_wall'), true);
+eq('Re:Zero volleyball day is optional', D(Z,'w3d2').optional, true);
+eq('Re:Zero volleyball day order',
+  D(Z,'w3d2').sections.map((x) => x.tag).join(' '), 'warmup skill rehab arms core');
+eq('Re:Zero volleyball day full warm-up', sch(D(Z,'w3d2'), 'sa_pulldown'), '1×10');
+eq('Re:Zero volleyball day full warm-up (2 sets)', sch(D(Z,'w3d2'), 'spike_pull'), '2×10');
+eq('Re:Zero volleyball day full rehab', sch(D(Z,'w3d2'), 'wall_slide'), '2×10');
+eq('Re:Zero volleyball day lateral raise', sch(D(Z,'w3d2'), 'lateral_raise'), '3×12');
+eq('Re:Zero volleyball day core is optional', D(Z,'w3d2').sections.at(-1).items.every((x) => x.opt), true);
+eq('Re:Zero volleyball day in week 12', !!find(D(Z,'w12d2'), 'vb_wall'), true);
 // upper A — push with the mini pull supersetted in
 eq('Re:Zero Sat chest press', sch(D(Z,'w1d1'), 'chest_press'), '3×10');
 eq('Re:Zero Sat mini lat pulldown', sch(D(Z,'w1d1'), 'lat_pulldown'), '2×10');
@@ -76,7 +87,19 @@ eq('Re:Zero Sat pec deck is on its own', find(D(Z,'w1d1'), 'pec_deck').item.ss, 
 eq('Re:Zero Sat triceps first', sch(D(Z,'w1d1'), 'triceps'), '3×12');
 eq('Re:Zero Sat has rehab', !!find(D(Z,'w1d1'), 'bu_kb_press'), true);
 eq('Re:Zero rehab includes the banded complex', !!find(D(Z,'w1d1'), 'banded_complex'), true);
-eq('Re:Zero Sat has core', D(Z,'w1d1').sections.some((x) => x.tag === 'core'), true);
+eq('Re:Zero upper days have no core', ['w1d1', 'w1d4', 'w9d1'].some((id) => D(Z, id).sections.some((x) => x.tag === 'core')), false);
+// short warm-up / rehab on upper days
+eq('Re:Zero upper warm-up ER 2 sets', sch(D(Z,'w1d1'), 'band_er'), '2×10');
+eq('Re:Zero upper warm-up IR 2 sets', sch(D(Z,'w1d4'), 'band_ir'), '2×10');
+eq('Re:Zero upper warm-up pull-apart 2 sets', sch(D(Z,'w1d1'), 'band_pullapart'), '2×10');
+eq('Re:Zero upper warm-up overhead pull-apart 2 sets', sch(D(Z,'w1d1'), 'oh_pullapart'), '2×10');
+eq('Re:Zero upper warm-up spike pull 1 set', sch(D(Z,'w1d1'), 'spike_pull'), '1×10');
+eq('Re:Zero upper warm-up iso hold 1 set', sch(D(Z,'w1d1'), 'oh_iso_hold'), '1×0:30');
+eq('Re:Zero upper rehab KB press 2 sets', sch(D(Z,'w1d1'), 'bu_kb_press'), '2×10');
+eq('Re:Zero upper rehab KB hold 2 sets', sch(D(Z,'w1d4'), 'bu_kb_hold'), '2×10');
+eq('Re:Zero upper rehab KB walk 2 sets', sch(D(Z,'w1d1'), 'kb_bu_walk'), '2×0:30');
+eq('Re:Zero upper rehab wall slide 1 set', sch(D(Z,'w1d1'), 'wall_slide'), '1×10');
+eq('Re:Zero upper rehab raise 1 set', sch(D(Z,'w1d4'), 'bo_sa_raise'), '1×10');
 // upper B — pull with the mini push
 eq('Re:Zero Tue low row', sch(D(Z,'w1d4'), 'low_row'), '3×10');
 eq('Re:Zero Tue mini chest press', sch(D(Z,'w1d4'), 'chest_press'), '2×10');
@@ -98,7 +121,8 @@ eq('Re:Zero P2 pogos 3x15', sch(D(Z,'w5d7'), 'pogos'), '3×15');
 eq('Re:Zero copenhagen is each side', find(D(Z,'w1d7'), 'copenhagen').item.side, true);
 eq('Re:Zero P1 copenhagen 2x20s', sch(D(Z,'w1d7'), 'copenhagen'), '2×0:20');
 eq('Re:Zero P3 copenhagen 2x30s', sch(D(Z,'w9d7'), 'copenhagen'), '2×0:30');
-eq('Re:Zero Fri ends on cardio', D(Z,'w1d7').sections.at(-1).tag, 'cardio');
+eq('Re:Zero Lower A has no cardio', D(Z,'w1d7').sections.some((x) => x.tag === 'cardio'), false);
+eq('Re:Zero Lower B ends on optional core', D(Z,'w1d3').sections.at(-1).items.every((x) => x.opt), true);
 // lower B (Mon, squat)
 eq('Re:Zero back squat 4 sets', sch(D(Z,'w1d3'), 'back_squat'), '4×5');
 eq('Re:Zero back squat rest', rest(D(Z,'w1d3'), 'back_squat'), 150);
@@ -115,16 +139,26 @@ eq('Re:Zero wk8 has the jump test', !!find(D(Z,'w8d7'), 'jump_test'), true);
 eq('Re:Zero wk12 has the jump test', !!find(D(Z,'w12d7'), 'jump_test'), true);
 eq('Re:Zero wk3 has no jump test', find(D(Z,'w3d7'), 'jump_test'), null);
 // core follows PJF, and weeks 3-12 are literally the shared blocks
-eq('Re:Zero wk1 rocking plank is 3 sets (PJF typo corrected)', sch(D(Z,'w1d1'), 'rocking_plank'), '3×0:25');
-eq('Re:Zero wk2 hamstring floss', sch(D(Z,'w2d1'), 'ham_floss'), '3×7');
+eq('Re:Zero wk1 rocking plank is 3 sets (PJF typo corrected)', sch(D(Z,'w1d3'), 'rocking_plank'), '3×0:25');
+eq('Re:Zero wk2 hamstring floss', sch(D(Z,'w2d3'), 'ham_floss'), '3×7');
 eq('Re:Zero wk3 core matches the shared phase-2 block',
-  sch(D(Z,'w3d1'), 'splank_abd'), sch(D('p12','w3d2'), 'splank_abd'));
+  sch(D(Z,'w3d3'), 'splank_abd'), sch(D('p12','w3d2'), 'splank_abd'));
 eq('Re:Zero wk6 core matches the shared phase-3 block',
-  sch(D(Z,'w6d1'), 'hand_walkout'), sch(D('p12','w6d2'), 'hand_walkout'));
+  sch(D(Z,'w6d3'), 'hand_walkout'), sch(D('p12','w6d2'), 'hand_walkout'));
 eq('Re:Zero wk11 core matches the shared phase-4 block',
-  sch(D(Z,'w11d1'), 'leg_lowers'), sch(D('p12','w11d2'), 'leg_lowers'));
-eq('Re:Zero Sat and Tue share the core block',
-  sch(D(Z,'w6d1'), 'leg_climb'), sch(D(Z,'w6d4'), 'leg_climb'));
+  sch(D(Z,'w11d3'), 'leg_lowers'), sch(D('p12','w11d2'), 'leg_lowers'));
+eq('Re:Zero Lower B and the volleyball day share the core block',
+  sch(D(Z,'w6d3'), 'leg_climb'), sch(D(Z,'w6d2'), 'leg_climb'));
+
+// v1 is kept for days logged on it — it must still be exactly the old layout
+const V1 = (id) => getDay(Z, id, 1);
+eq('Re:Zero v1 Sat has core', V1('w1d1').sections.some((x) => x.tag === 'core'), true);
+eq('Re:Zero v1 Fri ends on cardio', V1('w1d7').sections.at(-1).tag, 'cardio');
+eq('Re:Zero v1 Wed is VO2 from phase 2', !!find(V1('w5d5'), 'vo2_interval'), true);
+eq('Re:Zero v1 warm-up spike pull 2 sets', sch(V1('w1d1'), 'spike_pull'), '2×10');
+eq('Re:Zero v1 rehab wall slide 2 sets', sch(V1('w1d1'), 'wall_slide'), '2×10');
+eq('Re:Zero v1 sections keep their positions in v2',
+  V1('w1d1').sections.slice(0, 4).map((x) => x.title).join('|'), D(Z,'w1d1').sections.map((x) => x.title).join('|'));
 
 console.log('— 12-Week+ —');
 const P = 'p12p';

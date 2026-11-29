@@ -17,7 +17,8 @@ js/
   programs/p15.js       15-Week Program definition
   programs/p12.js       12-Week Vert Code definition (exports its shared blocks)
   programs/p12plus.js   12-Week+ — reuses p12's plyo/core/cooldown blocks
-  programs/rezero.js    Re:Zero — 4-day upper/lower, 3 lower phases, VO2 day
+  programs/rezero.js    Re:Zero — 4-day upper/lower, 3 lower phases, optional volleyball day
+  volleyball.js         volleyball card numbers: last session, weekly totals
   state.js              localStorage store, schema v2 + migration, export/import
   schedule.js           calendar ↔ program-day mapping, weekday map, swaps
   completion.js         planned days, history index, completion cascade, edits
@@ -96,6 +97,24 @@ A **section** is `{ title, tag, items }`; an **item** is
 ```
 
 A v1 save (single program) migrates automatically into `programs.p15` on load.
+
+## Layout versions
+
+A program may change what sits inside its sessions. It then sets
+`layoutVersion` and keeps the old builder in `legacyBuilds[lv]`. On load and on
+import, `freezeLayouts()` (state.js) stamps every existing day record — this run
+and earlier runs — with `lv` (the layout it was logged on) and records
+`setup.layoutV`. `getDay(pid, id, lv?)` builds a stamped day from its own
+layout; unstamped days use the current one. Day records are keyed by position
+(`s2i0`), so this is what keeps old logs on the right exercise.
+
+## Repeat blocks
+
+"Repeat this week" reuses the deload block machinery: a block with
+`repeat: true, d0: 1`, `week` = the week copied, `at` = where it is spliced in
+(the start of the following week, or this week). Repeat days are never light,
+never count as a deload for the deload advice, and removing one never moves
+records back.
 
 ## Key rules
 

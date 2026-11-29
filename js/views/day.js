@@ -22,6 +22,7 @@ import {
   toggleSkipExercise, toggleSkipSet, deleteSet, addSet, moveExercise, moveSection,
   hasCustomPlan, resetDayPlan, setExerciseOrder,
   insertDeload, removeDeload, deloadPlanFor, isEasyDay, removeExercise, restoreExercise, saveDayFields,
+  deloadHasWork,
 } from '../completion.js';
 import {
   fieldsFor, hasInputs, dayFields, saveFieldsEverywhere, toLatin, parseNum, BOX_STEP, bestBox, boxBetter, boxDir,
@@ -44,6 +45,7 @@ import {
 import { deloadAdvice } from '../analytics.js';
 import { openVideo } from '../video.js';
 import { makeSortable } from '../dragsort.js';
+import { VB_ROWS, cleanVb, lastVbSession, vbTotal, vbHasAny } from '../volleyball.js';
 
 let timerInterval = null;
 // Which sections are folded away. A section you finish folds itself — that is
@@ -103,12 +105,13 @@ export function renderDay(pid, dayId, rerender) {
       h('div', { class: 'center grow' },
         h('a', { class: 'h1', style: 'display:block', href: `#/week/${pid}/${srcWeek}` },
           prep ? `Prep ${prep} of ${prepWeeks(pid)} · ${dateForId(dayId, pid) ? WEEKDAY_NAMES[dateForId(dayId, pid).getDay()] : weekdayName(day.d, 1, pid)}`
-          : dl ? `Deload · ${dateForId(dayId, pid) ? WEEKDAY_NAMES[dateForId(dayId, pid).getDay()] : weekdayName(day.d, null, pid)}`
+          : dl ? `${day.repeat ? 'Repeat' : 'Deload'} · ${dateForId(dayId, pid) ? WEEKDAY_NAMES[dateForId(dayId, pid).getDay()] : weekdayName(day.d, null, pid)}`
              : `Week ${day.week} · ${weekdayName(day.d, day.week, pid)}`),
         h('div', { class: 'row', style: 'justify-content:center;gap:6px;margin-top:4px;flex-wrap:wrap' },
           h('span', { class: 'chip', style: `color:${week.phase.color};border-color:${week.phase.color}44` },
             week.phase.name),
-          dl ? h('span', { class: 'chip deload-chip' }, day.light ? 'DELOAD' : `before the deload · Week ${block.week}`) : null,
+          dl ? h('span', { class: day.repeat ? 'chip info' : 'chip deload-chip' },
+            day.repeat ? `🔁 repeat of Week ${block.week}` : day.light ? 'DELOAD' : `before the deload · Week ${block.week}`) : null,
           date ? h('span', { class: 'chip' }, fmtDate(date)) : null,
           isToday ? h('span', { class: 'chip accent' }, 'TODAY') : null,
           prog.status === 'done' ? h('span', { class: 'chip good' }, rec.auto ? '✓ done (assumed)' : '✓ done') : null,
@@ -141,7 +144,12 @@ export function renderDay(pid, dayId, rerender) {
       h('a', { class: 'chip info', href: '#/today' }, '↩ jump to today')) : null,
   ));
 
-  if (dl && day.light) {
+  if (dl && day.repeat) {
+    container.append(h('div', { class: 'banner' },
+      h('div', { style: 'font-weight:700;margin-bottom:4px' }, `🔁 Repeat of Week ${block.week}`),
+      `The same sessions again at full volume. Week ${block.week} keeps what you logged the first time; `
+      + `Week ${block.week + 1} comes after this.`));
+  } else if (dl && day.light) {
     container.append(h('div', { class: 'banner deload' },
       h('div', { style: 'font-weight:700;margin-bottom:4px' }, '🌙 Deload week'),
       `Same sessions, one set each, and weights around 60% of your last. `
@@ -169,6 +177,28 @@ export function renderDay(pid, dayId, rerender) {
     }
   }
 
+  // ---- optional days: do it, or take it as a rest day ----------------------
+  if (day.optional && prog.status !== 'skipped') {
+    const rested = prog.status === 'done' && rec.rested;
+    container.append(h('div', { class: 'banner' },
+      h('div', { style: 'font-weight:700;margin-bottom:4px' }, rested ? '😴 Rested instead' : 'Optional session'),
+      rested ? 'Counted as a rest day. Changed your mind? Undo and train it.'
+        : 'Only if you have the time and the shoulder feels good. Not today? Take it as a rest day.',
+      prog.status === 'done' && !rested ? null : h('div', { style: 'margin-top:8px' },
+        h('button', {
+          class: 'btn sm',
+          onclick: () => {
+            if (rested) markDay(pid, dayId, null, { fields: { rested: false } });
+            else markDay(pid, dayId, 'done', { fields: { rested: true } });
+            rerender({ keepScroll: true });
+          },
+        }, rested ? '↺ Undo — train it' : '😴 Rest instead'))));
+    if (rested) {
+      container.append(footerButtons(pid, dayId, rec, prog, rerender));
+      return container;
+    }
+  }
+
   // ---- rest-only days -----------------------------------------------------
   if (day.kind === 'off') {
     container.append(restDayCard(pid, dayId, prog, rerender));
@@ -183,7 +213,7 @@ export function renderDay(pid, dayId, rerender) {
     container.append(h('div', { class: 'card row' },
       h('div', { class: 'grow' },
         h('div', { class: 'small', style: 'font-weight:700' },
-          `${requiredEntries(planned).length} exercises · ~${estimateMinutes(planned)} min incl. cardio`),
+          `${requiredEntries(planned).length} exercises · ~${estimateMinutes(planned)} min${planned.sections.some((x) => x.sec.tag === 'cardio') ? ' incl. cardio' : ''}`),
         h('div', { class: 'tiny faint' }, 'Start the workout to track your time and get rest timers.'),
       ),
     ));
@@ -235,7 +265,12 @@ export function renderDay(pid, dayId, rerender) {
 
   planned.sections.forEach((block, pos) => {
     const { si, sec, entries } = block;
-    const secDone = entries.every((e) => e.item.opt || e.skipped || exerciseDone(pid, dayId, e));
+    // an all-optional section (Re:Zero's optional core) is only "done" once you
+    // did it — otherwise it would fold away with a tick before you started
+    const allOpt = entries.length > 0 && entries.every((e) => e.item.opt);
+    const secDone = allOpt
+      ? entries.every((e) => e.skipped || exerciseDone(pid, dayId, e))
+      : entries.every((e) => e.item.opt || e.skipped || exerciseDone(pid, dayId, e));
     const fold = isFolded(pid, dayId, si, secDone);
     const toggle = h('button', { class: 'sectoggle' },
       h('span', { class: 'chev' }, fold ? '▸' : '▾'),
@@ -253,7 +288,7 @@ export function renderDay(pid, dayId, rerender) {
         class: 'secall',
         onclick: () => {
           unlockAudio();
-          const just = completeSection(pid, dayId, entries);
+          const just = completeSection(pid, dayId, entries, { includeOpt: allOpt });
           if (just) onDayCompleted(pid, dayId, rerender);
           else { toast(`${sec.title} ✓`); rerender({ keepScroll: true }); }
         },
@@ -507,6 +542,10 @@ function afterChange(ctx, key) {
 // else what you did last time.
 function summaryLine(ctx, entry, f, last) {
   const { sch } = entry;
+  if (EX[entry.item.ex]?.vb) {
+    const vb = cleanVb(store.day(ctx.dayId, ctx.pid)?.ex?.[entry.key]?.vb);
+    return vb && vbHasAny(vb) ? `${vbTotal(vb)} touches logged` : 'hits · passes · sets';
+  }
   const parts = [`${schemeLabel(sch)}${sch.t === 'sr' ? ' reps' : ''}`];
   const sets = store.day(ctx.dayId, ctx.pid)?.ex?.[entry.key]?.sets || [];
   const pick = (k) => {
@@ -652,6 +691,9 @@ function exerciseCard(ctx, entry, pos, count) {
     card.append(nameIn);
   }
 
+  // --- volleyball: three rows of three counts, typed in ---
+  if (ex.vb) card.append(vbGrid(ctx, entry));
+
   // --- overload: every working set clean last time → today starts heavier ---
   // The new weight is already in the boxes; you can still type over it.
   const bump = f.weight && !entry.skipped && !dayCtx.deload && !isEasyDay(pid, dayId)
@@ -741,6 +783,40 @@ function exerciseCard(ctx, entry, pos, count) {
   }
 
   return card;
+}
+
+// The volleyball card: Hits (light / medium / hard), Forearm passes and
+// Overhead sets (low / medium / high). Type any box, in any order; last time's
+// number sits under each one.
+function vbGrid(ctx, entry) {
+  const { pid, dayId } = ctx;
+  const cur = cleanVb(store.day(dayId, pid)?.ex?.[entry.key]?.vb) || {};
+  const last = lastVbSession(pid, dayId);
+  const boxes = {};
+  const save = () => {
+    const vb = { at: Date.now() };
+    for (const { k } of VB_ROWS) vb[k] = boxes[k].map((el) => valOf(el));
+    setExerciseField(pid, dayId, entry.key, { vb });
+    const tot = vbTotal(vb);
+    totalEl.textContent = tot ? `Total today: ${tot}` : '';
+  };
+  const totalEl = h('div', { class: 'tiny faint', style: 'margin-top:6px' },
+    vbHasAny(cur) ? `Total today: ${vbTotal(cur)}` : '');
+  const grid = h('div', { class: 'vbgrid' });
+  for (const { k, label, cols } of VB_ROWS) {
+    boxes[k] = cols.map((_, i) => numBox({ value: cur[k]?.[i], placeholder: '0', decimal: false, onSave: save }));
+    grid.append(h('div', { class: 'vbrow' },
+      h('div', { class: 'vblabel' }, label),
+      h('div', { class: 'vbcells' }, ...cols.map((c, i) => h('label', { class: 'vbcell' },
+        h('span', { class: 'tiny faint' }, c),
+        boxes[k][i],
+        h('span', { class: 'tiny faint vblast' },
+          last && last.vb[k][i] != null ? `last ${last.vb[k][i]}` : '\u00a0'))))));
+  }
+  return h('div', { class: 'vbwrap' }, grid,
+    last ? h('div', { class: 'tiny faint', style: 'margin-top:6px' },
+      `Last session: ${fmtDate(new Date(last.at))} · ${vbTotal(last.vb)} total`) : null,
+    totalEl);
 }
 
 // Delete a set, asking first. The last set takes the exercise off the day.
@@ -1298,7 +1374,22 @@ function footerButtons(pid, dayId, rec, prog, rerender) {
     wrap.append(h('button', { class: 'btn sm grow', onclick: () => skipSheet(pid, dayId, rerender) }, '⤼ Skip day'));
   }
   const dl = deloadIdParts(dayId);
-  if (dl) {
+  const blk = dl ? deloadBlock(dl.block, pid) : null;
+  if (blk?.repeat) {
+    // a repeat can go again only while nothing has been logged on it
+    if (!deloadHasWork(pid, blk)) {
+      wrap.append(h('button', {
+        class: 'btn sm grow',
+        onclick: () => {
+          if (!confirm(`Remove the repeat of Week ${blk.week}? Everything after it moves back a week.`)) return;
+          removeDeload(pid, dl.block);
+          toast('Repeat removed');
+          location.hash = '#/today';
+          rerender();
+        },
+      }, '✕ Remove repeat week'));
+    }
+  } else if (dl) {
     wrap.append(h('button', {
       class: 'btn sm grow',
       onclick: () => {

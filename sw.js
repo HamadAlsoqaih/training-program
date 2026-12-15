@@ -1,5 +1,5 @@
 // Service worker — cache-first app shell for full offline use.
-const CACHE = 't15-v31';
+const CACHE = 't15-v32';
 const ASSETS = [
   './',
   './index.html',
@@ -20,6 +20,8 @@ const ASSETS = [
   './js/state.js',
   './js/schedule.js',
   './js/completion.js',
+  './js/layouts.js',
+  './js/sync.js',
   './js/analytics.js',
   './js/report.js',
   './js/timers.js',

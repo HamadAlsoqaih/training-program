@@ -177,6 +177,7 @@ function buildHistoryIndex() {
       // A deload day is light by design — it must never be read as a plateau,
       // a PR, or a reason to add weight next time.
       const light = oldLight ?? (isDeloadId(dayId) && (getDay(pid, dayId)?.light ?? true));
+      const ordOf = new Map(planned.entries.map((x, i) => [x.key, i]));
       for (const e of planned.entries) {
         const exRec = rec.ex?.[e.key];
         // Tapped ground contacts (Freestyle Jumping) live on the day, not on
@@ -212,6 +213,9 @@ function buildHistoryIndex() {
           alt: exRec?.alt || null, mode: exRec?.mode || 'band',
           nk: NAMED.has(e.item.ex) ? nameKey(exRec?.alt) : null,
           note: rec.note || null,
+          // where it sat in the day (for the hub sync)
+          exId: e.item.ex, key: e.key, ord: ordOf.get(e.key), tag: planned.day?.sections?.[e.si]?.tag || null,
+          title: planned.day?.title || null, schT: e.sch.t,
         });
       }
     }

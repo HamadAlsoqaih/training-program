@@ -1,0 +1,183 @@
+// One-way sync to the fitness hub (contract: personal-fitness-hub/docs/training-sync.md).
+// Off by default, no key = no request, full sessions with idempotency keys,
+// retry with the SAME key and body, no retry on 401/403/422, deletes, and the
+// training data is never touched.
+// Run: node tests/sync.mjs
+const mem = new Map();
+globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+const calls = [];
+let reply = () => ({ status: 200, body: { ok: true } });
+globalThis.fetch = async (url, opts = {}) => {
+  calls.push({ url, ...opts, json: opts.body ? JSON.parse(opts.body) : null });
+  const r = reply(calls.at(-1));
+  if (r instanceof Error) throw r;
+  if (r === 'hang') return new Promise(() => {});
+  return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => r.body };
+};
+const store = await import('../js/state.js');
+const sched = await import('../js/schedule.js');
+const sync = await import('../js/sync.js');
+
+let fails = 0;
+const eq = (label, a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) { fails++; console.error(`FAIL ${label}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`); } };
+const DAY = 86400000;
+const noon = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
+const Z = 'rz';
+const S = (w, reps) => ({ done: true, weight: w, reps, loggedAt: Date.now() - DAY });
+const ws = (noon(0).getDay() - 4 + 7) % 7;               // today = week 3 day 5
+const map = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((d) => [d, (ws + d - 1) % 7]));
+const STARTED = Date.now() - 60 * DAY;
+const load = (days) => store.importJson(JSON.stringify({ state: {
+  version: 2, activeProgram: Z, onboarded: true,
+  programs: { rz: { started: true, startedAt: STARTED,
+    setup: { anchorDate: sched.toISO(noon(0)), anchorDay: 'w3d5', rolloverHour: 0, deloads: [], layoutV: 3, dayMap: map, weekStart: ws },
+    days, fatigue: [], runs: [] } },
+  settings: {},
+} }), 'replace');
+const W3D1 = { status: 'done', startedAt: Date.now() - 4 * DAY, finishedAt: Date.now() - 4 * DAY + 3600e3, note: 'felt good',
+  ex: { s0i2: { sets: [S(2, null)] }, s2i0: { sets: [S(30, 10), S(30, 9), { weight: 30 }] }, s3i0: { alt: 'Rope Pushdown', sets: [S(20, 12)] } } };
+const EXT = `tp:rz:${STARTED}:w3d1`;
+const URL_ = 'https://hub.example.test';
+
+// --- 1. off by default / no key = no request --------------------------------------------
+load({ w3d1: W3D1 });
+eq('off by default', [sync.readSync().on, sync.readSync().key], [false, '']);
+eq('off: no request', [(await sync.syncNow({ force: true })).skipped, calls.length], ['off', 0]);
+sync.saveSyncSettings({ url: URL_, on: true });
+eq('no key: the switch stays off', sync.readSync().on, false);
+eq('no key: no request', [(await sync.syncNow({ force: true })).skipped, calls.length], ['off', 0]);
+sync.saveSyncSettings({ key: 'pfh_test', on: false });
+eq('key but switched off: no request', [(await sync.syncNow({ force: true })).skipped, calls.length], ['off', 0]);
+const trainingBefore = mem.get('t15.state.v1');
+eq('the key is not in the backup', store.exportJson().includes('pfh_test'), false);
+
+// --- 2. a finished session goes, in the contract's shape ---------------------------------
+sync.saveSyncSettings({ on: true });
+let r = await sync.syncNow();
+eq('sent', [r.ok, calls.length], [true, 1]);
+const c = calls[0];
+eq('endpoint', c.url, 'https://hub.example.test/api/ingest/training');
+eq('headers', [c.method, c.headers.Authorization, c.headers['Content-Type'], c.headers['Idempotency-Key'].length >= 8], ['POST', 'Bearer pfh_test', 'application/json', true]);
+eq('body head', [c.json.schema_version, c.json.source, c.json.sessions.length, c.json.deleted_external_ids], [1, 'training-program', 1, []]);
+const sess = c.json.sessions[0];
+eq('session id / date / week', [sess.external_id, sess.local_date, sess.program_week, sess.is_deload], [EXT, sched.toISO(sched.dateForId('w3d1', Z)), 3, false]);
+eq('times have an offset', [/Z$/.test(sess.started_at), /Z$/.test(sess.ended_at), /Z$/.test(sess.updated_at)], [true, true, true]);
+eq('notes', sess.notes, 'felt good');
+eq('exercise order follows the day', sess.exercises.map((x) => x.external_id), ['band_er', 'chest_press', 'triceps:rope pushdown']);
+eq('warm-up section sets are warm-ups', sess.exercises[0].sets[0].is_warmup, true);
+eq('chest press: ticked sets only, untyped reps = top of range', sess.exercises[1].sets.map((x) => [x.reps, x.weight_kg, x.is_warmup, x.completed]), [[10, 30, false, true], [9, 30, false, true]]);
+eq('named arm exercise', sess.exercises[2].name, 'Triceps — Rope Pushdown');
+
+// contract limits, checked field by field
+const isoOff = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+const problems = [];
+for (const s of c.json.sessions) {
+  if (typeof s.external_id !== 'string' || !s.external_id.length || s.external_id.length > 200) problems.push('external_id');
+  for (const k of ['started_at', 'ended_at', 'updated_at']) if (s[k] !== undefined && !isoOff.test(s[k])) problems.push(k);
+  if (s.local_date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(s.local_date)) problems.push('local_date');
+  if (!s.local_date && !s.started_at) problems.push('date');
+  if (s.title && s.title.length > 200) problems.push('title');
+  if (s.exercises.length > 60) problems.push('exercises');
+  for (const e of s.exercises) {
+    if (!e.name || e.name.length > 200) problems.push('name');
+    if (e.sets.length > 50) problems.push('sets');
+    for (const st of e.sets) {
+      if (st.reps !== undefined && !(Number.isInteger(st.reps) && st.reps >= 0 && st.reps <= 1000)) problems.push('reps');
+      if (st.weight_kg !== undefined && !(st.weight_kg >= 0 && st.weight_kg <= 1000)) problems.push('weight');
+    }
+  }
+}
+eq('payload meets the contract limits', problems, []);
+
+// --- 3. idempotency: nothing changed → nothing sent; an edit sends the full session again
+r = await sync.syncNow({ force: true });
+eq('unchanged: no request', calls.length, 1);
+store.update((s) => { s.programs.rz.days.w3d1.ex.s2i0.sets[2] = S(30, 8); });
+await sync.syncNow({ force: true });
+eq('edit: the full session again', [calls.length, calls[1].json.sessions[0].exercises[1].sets.length], [2, 3]);
+eq('a new body gets a new key', calls[1].headers['Idempotency-Key'] !== calls[0].headers['Idempotency-Key'], true);
+
+// --- 4. offline / 500: retried later with the SAME key and body -------------------------
+store.update((s) => { s.programs.rz.days.w2d4 = { status: 'done', ex: { s2i0: { sets: [S(50, 5)] } } }; });
+reply = () => new Error('offline');
+r = await sync.syncNow({ force: true });
+eq('offline: will retry', [r.retry, sync.readSync().status.state, !!sync.readSync().pending], [true, 'retry', true]);
+const firstTry = calls.at(-1);
+r = await sync.syncNow();
+eq('waits before retrying', [r.waiting, calls.length], [true, 3]);
+reply = () => ({ status: 500, body: { ok: false } });
+await sync.syncNow({ force: true });
+const second = calls.at(-1);
+eq('500: same key, same body', [second.headers['Idempotency-Key'] === firstTry.headers['Idempotency-Key'], second.body === firstTry.body], [true, true]);
+eq('backoff grows', sync.readSync().pending.attempts, 2);
+// the edit made while offline doesn't change the queued request
+store.update((s) => { s.programs.rz.days.w2d4.note = 'edited offline'; });
+reply = () => ({ status: 200, body: { ok: true } });
+await sync.syncNow({ force: true });
+const third = calls.at(-2), fourth = calls.at(-1);
+eq('queued request replayed as-is, then the edit follows', [third.body === firstTry.body, fourth.json.sessions[0].notes], [true, 'edited offline']);
+eq('nothing left waiting', [sync.readSync().pending, sync.waitingCount(), sync.readSync().status.state], [null, 0, 'ok']);
+
+// --- 5. 401 / 403: not retried, key blocked until it changes ----------------------------
+store.update((s) => { s.programs.rz.days.w3d4 = { status: 'done', ex: { s2i0: { sets: [S(25, 10)] } } }; });
+reply = () => ({ status: 401, body: { ok: false } });
+let n = calls.length;
+r = await sync.syncNow({ force: true });
+eq('401: stops', [r.error, calls.length - n], [401, 1]);
+eq('401: no retry', [(await sync.syncNow({ force: true })).skipped, calls.length - n], ['key-refused', 1]);
+reply = () => ({ status: 200, body: { ok: true } });
+sync.saveSyncSettings({ key: 'pfh_new' });
+await sync.syncNow({ force: true });
+eq('a new key sends again', [calls.length - n, calls.at(-1).headers.Authorization], [2, 'Bearer pfh_new']);
+
+// --- 6. 422 on one session: skipped until it changes, others still go --------------------
+store.update((s) => { s.programs.rz.days.w2d1 = { status: 'done', ex: { s2i0: { sets: [S(28, 10)] } } }; });
+reply = () => ({ status: 422, body: { ok: false } });
+n = calls.length;
+await sync.syncNow({ force: true });
+eq('422: not retried in a loop', calls.length - n, 1);
+reply = () => ({ status: 200, body: { ok: true } });
+await sync.syncNow({ force: true });
+eq('422: not resent unchanged', calls.length - n, 1);
+store.update((s) => { s.programs.rz.days.w2d1.note = 'fixed'; });
+await sync.syncNow({ force: true });
+eq('resent once it changes', calls.length - n, 2);
+
+// --- 7. what is (not) sent -------------------------------------------------------------
+store.update((s) => { s.programs.rz.days.w3d7 = { status: null, ex: { s2i0: { sets: [S(40, 10)] } } }; });   // future, not finished
+n = calls.length;
+await sync.syncNow({ force: true });
+eq('an unfinished day that hasn\'t passed isn\'t sent', calls.length - n, 0);
+store.update((s) => { s.programs.rz.days.w3d5 = { status: 'done', rested: true }; });                         // a rest day
+await sync.syncNow({ force: true });
+eq('rest days aren\'t sent', calls.length - n, 0);
+
+// --- 8. deletes ------------------------------------------------------------------------------
+store.update((s) => { for (const x of s.programs.rz.days.w3d4.ex.s2i0.sets) x.done = false; });
+await sync.syncNow({ force: true });
+eq('a session with nothing ticked any more is deleted on the hub', [calls.at(-1).json.deleted_external_ids, calls.at(-1).json.sessions], [[`tp:rz:${STARTED}:w3d4`], []]);
+n = calls.length;
+load({});                                            // everything gone at once (a reset or a bad import)
+await sync.syncNow({ force: true });
+eq('a mass wipe is not sent as deletes', calls.length - n, 0);
+
+// --- 9. never in the way, never touches training data ------------------------------------
+load({ w3d1: W3D1 });
+sync.saveSyncSettings({ key: 'pfh_x' });             // new key → resend
+reply = () => 'hang';                                // the hub never answers
+const pend = sync.syncNow({ force: true });
+store.update((s) => { s.programs.rz.days.w3d2 = { status: 'done', ex: {} }; });   // logging carries on
+eq('logging works while a send hangs', store.day('w3d2', Z).status, 'done');
+eq('a second pass doesn\'t pile on', (await sync.syncNow({ force: true })).skipped, 'running');
+void pend;
+const st = JSON.parse(mem.get('t15.state.v1'));
+eq('no sync fields in the training data', [JSON.stringify(st).includes('pfh_'), 'sync' in st, 'sync' in st.settings], [false, false, false]);
+eq('training data format unchanged (same top-level keys)', Object.keys(st).sort().join(), Object.keys(JSON.parse(trainingBefore)).sort().join());
+
+// --- 10. addresses ------------------------------------------------------------------------------
+eq('hub address forms', [sync.endpointOf('hub.example.test'), sync.endpointOf('https://hub.example.test/'), sync.endpointOf('https://hub.example.test/api/ingest/training'), sync.endpointOf('http://hub.example.test'), sync.endpointOf('http://localhost:3000')],
+  ['https://hub.example.test/api/ingest/training', 'https://hub.example.test/api/ingest/training', 'https://hub.example.test/api/ingest/training', null, 'http://localhost:3000/api/ingest/training']);
+
+if (fails) { console.error(`\n${fails} check(s) failed`); process.exit(1); }
+console.log('✓ All sync checks passed');
+process.exit(0);

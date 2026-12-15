@@ -8,6 +8,7 @@
 // ============================================================================
 import { h, toast } from '../util.js';
 import * as store from '../state.js';
+import { readSync, saveSyncSettings, syncNow, testSyncKey, endpointOf, waitingCount, syncReady } from '../sync.js';
 import { seedBefore, clearEmptyDeloadsFrom, restartProgram, saveUsualWeek } from '../completion.js';
 import { VISIBLE_PROGRAMS, getProgram, getWeek, daySlotsFor } from '../program.js';
 import {
@@ -372,6 +373,71 @@ export function renderStart(pid, onDone, { restart = false } = {}) {
 // ---------------------------------------------------------------------------
 // Notifications card
 // ---------------------------------------------------------------------------
+// --- one-way sync to the fitness hub (off by default) --------------------------
+function hubSyncCard(rerender) {
+  const cfg = readSync();
+  const card = h('div', { class: 'card' }, h('div', { class: 'h2', style: 'font-size:14px;margin-bottom:6px' }, '🔗 Sync to fitness hub'));
+  const line = (t, style = '') => h('div', { class: 'tiny faint', style: `margin-bottom:8px;${style}` }, t);
+  card.append(line('Sends a copy of each finished session to your hub. One way: nothing in this app changes. Off until you add a hub address and a sync key — without a key nothing is ever sent.'));
+  const urlIn = h('input', { class: 'txt', type: 'url', inputmode: 'url', autocomplete: 'off', placeholder: 'https://your-hub.vercel.app', value: cfg.url, style: 'margin-bottom:8px' });
+  const keyIn = h('input', { class: 'txt', type: 'password', autocomplete: 'off', placeholder: 'Sync key (pfh_…)', value: cfg.key, style: 'margin-bottom:8px' });
+  const save = () => saveSyncSettings({ url: urlIn.value, key: keyIn.value });
+  urlIn.onchange = () => { save(); rerender({ keepScroll: true }); };
+  keyIn.onchange = () => { save(); rerender({ keepScroll: true }); };
+  const sw = h('input', {
+    type: 'checkbox', checked: cfg.on,
+    onchange: () => {
+      save();
+      if (sw.checked && !endpointOf(urlIn.value)) { sw.checked = false; toast('Add the hub address first (https://…)'); return; }
+      if (sw.checked && !keyIn.value.trim()) { sw.checked = false; toast('Paste the sync key first'); return; }
+      saveSyncSettings({ on: sw.checked });
+      if (sw.checked) syncNow({ force: true }).then(() => rerender({ keepScroll: true }));
+      rerender({ keepScroll: true });
+    },
+  });
+  card.append(
+    h('div', { class: 'setrow2' },
+      h('div', { class: 'grow' }, h('div', { class: 'small', style: 'font-weight:700' }, 'Sync on'),
+        h('div', { class: 'tiny faint' }, cfg.on ? 'Sends after each finished session, and again after an edit' : 'Off — nothing is sent')),
+      h('label', { class: 'switch' }, sw, h('span', { class: 'knob' }))),
+    h('div', { class: 'small dim', style: 'margin:8px 0 4px;font-weight:700' }, 'Hub address'), urlIn,
+    h('div', { class: 'small dim', style: 'margin:0 0 4px;font-weight:700' }, 'Sync key'), keyIn,
+    line(keyIn.value && !/^pfh_/.test(keyIn.value.trim()) ? 'Hub keys start with pfh_ — check you pasted the whole key.' : 'Make one in the hub: Settings → Sync keys → New key, scope Training.'),
+  );
+  // status: small, and only here
+  if (cfg.on) {
+    const st = cfg.status || {};
+    const waiting = waitingCount();
+    const ago = cfg.lastOkAt ? fmtAgo(cfg.lastOkAt) : null;
+    const text = !syncReady(cfg) ? `⚠ ${st.msg || 'Sync is paused.'}`
+      : st.state === 'retry' ? `⏳ ${st.msg}${waiting ? ` · ${waiting} waiting` : ''}`
+      : st.state === 'warn' ? `⚠ ${st.msg}`
+      : waiting ? `${waiting} session${waiting === 1 ? '' : 's'} waiting to send`
+      : ago ? `✓ Up to date · last sent ${ago}` : 'Nothing sent yet';
+    card.append(line(text, st.state === 'error' || st.state === 'warn' ? 'color:var(--warn)' : ''));
+  }
+  card.append(h('div', { class: 'row', style: 'gap:8px' },
+    h('button', { class: 'btn grow', onclick: async () => {
+      save();
+      const r = await testSyncKey(urlIn.value, keyIn.value);
+      toast(r.msg, 4200);
+    } }, 'Test key'),
+    cfg.on ? h('button', { class: 'btn grow', onclick: async () => {
+      const r = await syncNow({ force: true });
+      toast(r.ok ? 'Synced' : r.retry ? 'Couldn’t reach the hub — will retry' : r.error ? 'The hub refused the key' : 'Sync is busy — try again in a moment', 3200);
+      rerender({ keepScroll: true });
+    } } , 'Sync now') : null,
+  ));
+  return card;
+}
+const fmtAgo = (t) => {
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const hr = Math.round(m / 60);
+  return hr < 24 ? `${hr} h ago` : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+};
+
 let pushUnsub = null;
 function notificationsCard(rerender) {
   const s = store.get().settings;
@@ -591,6 +657,8 @@ export function renderSettings(rerender) {
     ),
 
     notificationsCard(rerender),
+
+    hubSyncCard(rerender),
 
     h('div', { class: 'card' },
       h('div', { class: 'h2', style: 'font-size:14px;margin-bottom:6px' }, '🦵 Squat variation (PT clearance)'),

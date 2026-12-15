@@ -14,6 +14,7 @@
 // ============================================================================
 import { h, svgRing, toast } from './util.js';
 import * as store from './state.js';
+import { startSync } from './sync.js';
 import { todayId, programStatus } from './schedule.js';
 import { DEFAULT_PROGRAM, PROGRAMS, isHidden } from './program.js';
 import { onCountdown, extendCountdown, skipCountdown, fmtMs, acquireWakeLock, releaseWakeLock } from './timers.js';
@@ -157,6 +158,7 @@ store.onExternalChange(() => {
   redrawPending = true;
   el.addEventListener('blur', () => { redrawPending = false; setTimeout(() => render({ keepScroll: true }), 0); }, { once: true });
 });
+startSync();
 store.onSaveError(() => toast('⚠️ Couldn’t save on this phone — storage may be full. Export a backup in Settings.', 6000));
 // Ask the browser not to clear this app's data when the phone is low on space.
 try { navigator.storage?.persist?.(); } catch { /* not supported */ }

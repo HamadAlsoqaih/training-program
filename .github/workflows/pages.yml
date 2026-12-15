@@ -50,6 +50,8 @@ jobs:
         run: node tests/round4.mjs
       - name: Deload on a chosen day, two open copies, layouts, names, dates, import
         run: node tests/round5.mjs
+      - name: Hub sync (off by default, no key no request, retry, idempotency)
+        run: node tests/sync.mjs
       - name: Notification server checks
         run: npm ci --no-audit --no-fund && node tests/notify.mjs
 

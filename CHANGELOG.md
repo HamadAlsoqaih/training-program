@@ -4,6 +4,22 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## v23 — Sync to your fitness hub (off by default)
+
+- **Settings → 🔗 Sync to fitness hub:** a switch, the hub address and a sync
+  key. It stays off, and nothing is ever sent, until there is a key — someone
+  else using the app sends nothing.
+- **One way:** each finished session (and a past day with ticked sets) is sent
+  as a full copy; an edit sends it again. The hub never changes anything here.
+- **Never in the way:** sending waits until you've stopped tapping for a few
+  seconds. Offline or a hub error just queues it and retries (5 s, 30 s,
+  2 min, 10 min, 30 min) with the same request; the status shows in Settings
+  only. A refused key stops until you paste a new one.
+- The key and the outbox are stored apart from your training data: backups
+  never contain the key and the backup format is unchanged.
+- The offline cache now includes every app file (one was only cached on first
+  use).
+
 ## v22 — Deload when you choose, and nothing gets lost
 
 - **Deload on a chosen day:** “Insert deload week” lets you pick the start —

@@ -146,6 +146,17 @@ closeForgotten();
 setInterval(() => { if (closeForgotten()) render({ keepScroll: true }); }, 60e3);
 if (store.get().session) acquireWakeLock();
 
+// Another copy of the app (home-screen app + a browser tab, two tabs) saved:
+// redraw with its changes — but never under a box you're typing in.
+let redrawPending = false;
+store.onExternalChange(() => {
+  const el = document.activeElement;
+  const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT');
+  if (!typing) { render({ keepScroll: true }); return; }
+  if (redrawPending) return;
+  redrawPending = true;
+  el.addEventListener('blur', () => { redrawPending = false; setTimeout(() => render({ keepScroll: true }), 0); }, { once: true });
+});
 store.onSaveError(() => toast('⚠️ Couldn’t save on this phone — storage may be full. Export a backup in Settings.', 6000));
 // Ask the browser not to clear this app's data when the phone is low on space.
 try { navigator.storage?.persist?.(); } catch { /* not supported */ }

@@ -105,6 +105,7 @@ const sameMap = (a, b) => [1, 2, 3, 4, 5, 6, 7].every((d) => a[d] === b[d]);
 // Arrange ONE week (week-only) or the usual week from `week` on (every week).
 // Earlier weeks keep the layout they really had.
 export function saveWeekArrangement(pid, week, map, scope /* 'week' | 'every' */) {
+  pinLoggedDates(pid);
   update((s) => {
     const su = s.programs[pid].setup;
     if (su.weekSwaps?.[week]) { delete su.weekSwaps[week]; }
@@ -128,6 +129,7 @@ export function saveWeekArrangement(pid, week, map, scope /* 'week' | 'every' */
 }
 // Back to the usual week for one week.
 export function clearWeekArrangement(pid, week) {
+  pinLoggedDates(pid);
   update((s) => {
     const su = s.programs[pid].setup;
     if (su.weekMaps) delete su.weekMaps[week];
@@ -310,6 +312,35 @@ export function dateForIndex(i, pid = activePid()) {
   return dateForCal(calIndexOf(i, pid), pid);
 }
 
+// --- logged days keep their date --------------------------------------------
+// Changing the usual week, the week start, or inserting/removing a deload
+// moves days on the calendar. A day you already logged happened on a real
+// date, so before any such change its date is written onto the record
+// (rec.date). Stats, history and notes read it from there; the calendar and
+// navigation keep using the live schedule.
+const isLogged = (rec) => !!rec && !rec.auto && (rec.status === 'done' || rec.status === 'skipped'
+  || (rec.ex && Object.values(rec.ex).some((x) => x && (x.vb || (x.sets || []).some((st) => st && (st.done || st.skipped || st.weight != null || st.reps != null || st.box != null)))))
+  || (rec.contacts && Object.keys(rec.contacts).length > 0));
+export function pinLoggedDates(pid = activePid()) {
+  const pins = {};
+  for (const [id, rec] of Object.entries(prog(pid).days || {})) {
+    if (rec?.date || !isLogged(rec)) continue;
+    const d = dateForId(id, pid);
+    if (d) pins[id] = toISO(d);
+  }
+  if (!Object.keys(pins).length) return 0;
+  update((s) => {
+    const days = s.programs[pid]?.days || {};
+    for (const [id, iso] of Object.entries(pins)) if (days[id] && !days[id].date) days[id].date = iso;
+  });
+  return Object.keys(pins).length;
+}
+// The date a day happened on: its pinned date once logged, else the schedule's.
+export function loggedDateFor(id, pid = activePid()) {
+  const iso = prog(pid).days?.[id]?.date;
+  return iso ? parseISO(iso) : dateForId(id, pid);
+}
+
 // Works for both id shapes.
 export function dateForId(id, pid = activePid()) {
   if (isPrepId(id)) return dateForCal(calOfPrepId(id, pid), pid);
@@ -359,7 +390,7 @@ export function isDayPast(pid, dayId, now = new Date()) {
 
 // Sort key for history: a real date when we have an anchor, else the index.
 export const timeForDayId = (pid, dayId) => {
-  const d = dateForId(dayId, pid);
+  const d = loggedDateFor(dayId, pid);
   if (d) return d.getTime();
   const i = idToIndex(dayId, pid);
   return (i ?? 0) * DAY_MS;

@@ -13,11 +13,12 @@
 import { getDay, getWeek, dayExercises, phaseOf, totalDays, totalWeeks, PROGRAM_LIST, layoutOfRecord } from './program.js';
 import { schemeSets } from './schemes.js';
 import { EX } from './exercises.js';
+import { hasLoggedWork, daySections } from './layouts.js';
 import * as store from './state.js';
 import {
   indexToId, idToIndex, dateForIndex, todayId, todaySlot, timeForDayId,
   isDeloadId, deloadIdParts, deloadDayId, deloadBlocks, realToday, toISO, mapForWeek, calIndexOf,
-  weekIdsInOrder, dateForId, saveWeekArrangement, isDayPast, calIndexOfDayId,
+  weekIdsInOrder, dateForId, saveWeekArrangement, isDayPast, calIndexOfDayId, pinLoggedDates,
 } from './schedule.js';
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -145,7 +146,9 @@ function buildHistoryIndex() {
     const bucket = store.prog(pid);
     // run 0 = the program as it runs now; 1, 2… = earlier runs put aside by
     // Restart. Old runs still count as history for every exercise.
+    // A deload week you removed keeps its logged light days here (this run).
     const sources = [{ run: 0, days: bucket.days }]
+      .concat((bucket.removedDeloads || []).map((a) => ({ run: 0, archived: true, days: a.days || {}, setup: { deloads: [a.block] } })))
       .concat((bucket.runs || []).map((r, k) => ({ run: k + 1, days: r.days || {}, setup: r.setup || {} })));
     for (const src of sources) for (const dayId of Object.keys(src.days)) {
       const rec = src.days[dayId];
@@ -153,7 +156,8 @@ function buildHistoryIndex() {
       // An earlier run is rebuilt from ITS OWN setup: its deload weeks (the ids
       // restart from 1 in a new run) and its easy/prep weeks.
       let planned, oldLight = null;
-      if (!src.run) planned = plannedDay(pid, dayId);
+      const rebuilt = src.run || src.archived;          // built from the source's own setup
+      if (!rebuilt) planned = plannedDay(pid, dayId);
       else {
         const k = deloadIdParts(dayId);
         if (k) {
@@ -168,8 +172,8 @@ function buildHistoryIndex() {
         }
       }
       if (!planned) continue;
-      const index0 = src.run ? null : idToIndex(dayId, pid);
-      const t = src.run ? (rec.finishedAt || rec.updatedAt || rec.startedAt || 0) : timeForDayId(pid, dayId);
+      const index0 = rebuilt ? null : idToIndex(dayId, pid);
+      const t = rebuilt ? (rec.finishedAt || rec.updatedAt || rec.startedAt || 0) : timeForDayId(pid, dayId);
       // A deload day is light by design — it must never be read as a plateau,
       // a PR, or a reason to add weight next time.
       const light = oldLight ?? (isDeloadId(dayId) && (getDay(pid, dayId)?.light ?? true));
@@ -202,8 +206,8 @@ function buildHistoryIndex() {
         const loggedAt = Math.max(0, ...sets.map((x) => x.loggedAt || 0)) || null;
         const list = index.get(e.item.ex) || index.set(e.item.ex, []).get(e.item.ex);
         list.push({
-          pid, dayId, run: src.run, index: index0, t, loggedAt, at: loggedAt || t, sets,
-          total: e.sets, doneCount, wu: e.wu, wsTotal: e.sets - e.wu, wsDone,
+          pid, dayId, run: src.run, archived: !!src.archived || undefined, index: index0, t, loggedAt, at: loggedAt || t, sets,
+          total: e.sets, doneCount, wu: e.wu, wsTotal: e.sets - e.wu, wsDone, wuws: e.sch.t === 'wuws' || undefined,
           defReps: e.sch.reps ?? null, side: !!e.item.side, taps, deload: light,
           alt: exRec?.alt || null, mode: exRec?.mode || 'band',
           nk: NAMED.has(e.item.ex) ? nameKey(exRec?.alt) : null,
@@ -261,6 +265,71 @@ export function namesFor(exId) {
   return [...seen.values()];
 }
 
+// Edit distance between two normalised names (small strings, plain DP).
+function editDistance(a, b) {
+  const m = a.length, n = b.length;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[n];
+}
+// A new name that is almost one you already used ("Rope Pushdwn" vs "Rope
+// Pushdown") would quietly start a separate history. Returns the existing name
+// it most likely means, or null when it is new (or exactly an existing one).
+export function similarName(exId, typed) {
+  const k = nameKey(typed);
+  if (!k) return null;
+  const names = namesFor(exId);
+  if (names.some((n) => nameKey(n) === k)) return null;
+  let best = null, bestD = Infinity;
+  for (const n of names) {
+    const nk = nameKey(n);
+    const d = editDistance(k.replace(/\s/g, ''), nk.replace(/\s/g, ''));
+    const limit = Math.min(nk.length, k.length) <= 5 ? 1 : 2;
+    if (d <= limit && d < bestD) { best = n; bestD = d; }
+  }
+  return best;
+}
+// Fold one name into another everywhere it was logged for this exercise: this
+// run, earlier runs and removed deload weeks, in every program. Returns how
+// many logged entries changed.
+export function renameEverywhere(exId, fromName, toName) {
+  const from = nameKey(fromName), to = String(toName || '').trim().replace(/\s+/g, ' ');
+  if (!from || !to || from === nameKey(to)) return 0;
+  let n = 0;
+  store.update((s) => {
+    const fix = (pid, days, setup) => {
+      for (const [dayId, rec] of Object.entries(days || {})) {
+        for (const [key, x] of Object.entries(rec?.ex || {})) {
+          if (!x || nameKey(x.alt) !== from) continue;
+          // only the exercise it was typed on
+          const id = exIdAtKey(pid, dayId, key, setup, rec);
+          if (id !== exId) continue;
+          x.alt = to; n++;
+        }
+      }
+    };
+    for (const [pid, b] of Object.entries(s.programs)) {
+      fix(pid, b.days, null);
+      for (const r of b.runs || []) fix(pid, r.days, r.setup || {});
+      for (const a of b.removedDeloads || []) fix(pid, a.days, { deloads: [a.block] });
+    }
+  });
+  return n;
+}
+// Exercise id at a positional key of a day (in the layout the record was logged on).
+function exIdAtKey(pid, dayId, key, setup, rec) {
+  const m = /^s(\d+)i(\d+)$/.exec(key);
+  if (!m) return null;
+  const secs = setup ? daySections(pid, setup, dayId, rec?.lv) : getDay(pid, dayId, rec?.lv)?.sections;
+  return secs?.[+m[1]]?.items?.[+m[2]]?.ex ?? null;
+}
+
 // Timestamp of a given day — used to ask "what did I do BEFORE this session?"
 export const dayTime = (pid, dayId) => timeForDayId(pid, dayId);
 
@@ -310,8 +379,18 @@ export const repsOf = (set, defReps) => {
   if (set?.reps != null && set.reps !== '') return +set.reps;
   return set?.done && defReps != null ? +defReps : null;
 };
-// weight × reps of one logged set (0 when either is missing)
-export const setVolume = (set, defReps) => {
+// Warm-up/working-set exercises (the arm supersets of the older programs) have
+// no rep target. A working set ticked without typed reps counts this many.
+export const WS_DEFAULT_REPS = 8;
+// weight × reps of one logged set (0 when either is missing). The second
+// argument is the history record (or, as before, just its default reps).
+// Warm-up sets are preparation, not training volume: they count 0.
+export const setVolume = (set, rec) => {
+  const isRec = rec != null && typeof rec === 'object';
+  const wu = isRec ? (rec.wu || 0) : 0;
+  if (wu && set?.i != null && set.i < wu) return 0;
+  let defReps = isRec ? rec.defReps : rec;
+  if (defReps == null && isRec && rec.wuws) defReps = WS_DEFAULT_REPS;
   const r = repsOf(set, defReps);
   return set?.done && set.weight != null && set.weight !== '' && r != null ? +set.weight * r : 0;
 };
@@ -323,7 +402,7 @@ export function dayLoads(pid) {
     for (const r of list) {
       if (r.pid !== pid || r.run || r.deload) continue;
       let v = 0;
-      for (const st of r.sets) v += setVolume(st, r.defReps);
+      for (const st of r.sets) v += setVolume(st, r);
       if (v) out.set(r.dayId, (out.get(r.dayId) || 0) + v);
     }
   }
@@ -769,18 +848,42 @@ export const hasCustomPlan = (pid, dayId) => {
 //
 // Days you had already trained this week are MOVED onto the block, so the
 // replayed week starts genuinely clean and no logged set is lost.
-export function deloadPlanFor(pid = store.activePid(), now = new Date()) {
+// Where a deload can start: today (or tomorrow, if you already trained today)
+// or any later program day — never a week that already has a block, never in
+// prep. Returns program indices, earliest first.
+export function deloadStartChoices(pid = store.activePid(), now = new Date()) {
   const slot = todaySlot(pid, now);
-  if (slot.state !== 'active' || slot.deload || slot.prep) return null;
-  let week = Math.floor(slot.index / 7) + 1;
-  let d0 = (slot.index % 7) + 1;
-  // Already trained today? Then today counts as done and the deload starts
-  // tomorrow; if that runs off the end of the week, deload the next one whole.
-  if (dayTouched(pid, indexToId((week - 1) * 7 + d0 - 1, pid))) d0 += 1;
-  if (d0 > 7) { week += 1; d0 = 1; }
-  if (week > totalWeeks(pid)) return null;      // nothing left to deload
-  return { week, at: (week - 1) * 7, d0, deloadDays: 8 - d0 };
+  if (slot.state !== 'active' || slot.prep) return [];
+  const n = totalDays(pid);
+  let first = slot.deload ? slot.block.at : slot.index;
+  if (!slot.deload && dayTouched(pid, indexToId(first, pid))) first += 1;
+  const blocked = new Set(deloadBlocks(pid).map((b) => b.at));
+  const out = [];
+  for (let i = Math.max(0, first); i < n; i++) {
+    const at = Math.floor(i / 7) * 7;
+    if (blocked.has(at)) continue;
+    if (slot.deload && i < slot.block.at + 7 && at === slot.block.at) continue;
+    out.push(i);
+  }
+  return out;
 }
+
+// startIndex: the program day the deload starts on (default: the first choice).
+export function deloadPlanFor(pid = store.activePid(), now = new Date(), startIndex = null) {
+  const choices = deloadStartChoices(pid, now);
+  if (!choices.length) return null;
+  const i = startIndex == null ? choices[0] : startIndex;
+  if (!choices.includes(i)) return null;
+  const week = Math.floor(i / 7) + 1;
+  const d0 = (i % 7) + 1;
+  return { week, at: (week - 1) * 7, d0, deloadDays: 8 - d0, start: i, today: i === choices[0] };
+}
+
+// ids never repeat — not across runs, not after a block is removed — so an old
+// "k1d3" in history can never be confused with a new block's day
+const usedBlockIds = (p) => [...(p.setup.deloads || []),
+  ...(p.removedDeloads || []).map((a) => a.block),
+  ...(p.runs || []).flatMap((r) => r.setup?.deloads || [])].reduce((m, b) => Math.max(m, b?.id || 0), 0);
 
 const dayTouched = (pid, dayId) => {
   const rec = store.day(dayId, pid);
@@ -789,16 +892,16 @@ const dayTouched = (pid, dayId) => {
   return Object.values(rec.ex || {}).some((x) => (x.sets || []).some((v) => v?.done));
 };
 
-export function insertDeload(pid = store.activePid(), now = new Date()) {
-  const plan = deloadPlanFor(pid, now);
+export function insertDeload(pid = store.activePid(), now = new Date(), startIndex = null) {
+  const plan = deloadPlanFor(pid, now, startIndex);
   if (!plan) return null;
+  pinLoggedDates(pid);
   let created = null;
   store.update((s) => {
     const p = s.programs[pid];
     const list = p.setup.deloads || (p.setup.deloads = []);
     // ids never repeat across runs, so an archived "k1d3" can't be confused with a new one
-    const id = [...list, ...(p.runs || []).flatMap((r) => r.setup?.deloads || [])]
-      .reduce((m, b) => Math.max(m, b.id), 0) + 1;
+    const id = usedBlockIds(p) + 1;
     // Which session sits at each position of that week, frozen now — the block
     // is a fixed event and must not change if you rearrange your days later.
     const slots = Array.from({ length: 7 }, (_, pos) =>
@@ -849,12 +952,12 @@ export const repeatPlanForWeek = (pid, week, now = new Date()) =>
 export function insertRepeat(pid, week, now = new Date()) {
   const plan = repeatPlanForWeek(pid, week, now);
   if (!plan) return null;
+  pinLoggedDates(pid);
   let created = null;
   store.update((s) => {
     const p = s.programs[pid];
     const list = p.setup.deloads || (p.setup.deloads = []);
-    const id = [...list, ...(p.runs || []).flatMap((r) => r.setup?.deloads || [])]
-      .reduce((m, b) => Math.max(m, b.id), 0) + 1;
+    const id = usedBlockIds(p) + 1;
     // the week's order as it stands now, frozen — the copy is a fixed event
     const slots = Array.from({ length: 7 }, (_, pos) =>
       +/d(\d)$/.exec(indexToId((plan.week - 1) * 7 + pos, pid))[1]);
@@ -889,18 +992,30 @@ export function clearEmptyDeloadsFrom(pid, fromAt) {
 export function removeDeload(pid, blockId) {
   const block = deloadBlocks(pid).find((b) => b.id === blockId);
   if (!block) return false;
+  pinLoggedDates(pid);
   store.update((s) => {
     const p = s.programs[pid];
     p.setup.deloads = (p.setup.deloads || []).filter((b) => b.id !== blockId);
+    const kept = {};
     for (let d = 1; d <= 7; d++) {
       const id = deloadDayId(blockId, d);
       const rec = p.days[id];
       if (!rec) continue;
       delete p.days[id];
-      // full-volume days go back where they came from; the light days went with
-      // the deload that no longer exists
-      if (d < block.d0) p.days[`w${block.week}d${block.slots ? block.slots[d - 1] : d}`] = rec;
+      if (d < block.d0) {
+        // full-volume days go back where they came from — unless that day has
+        // its own log by now, in which case this one is kept as history
+        const back = `w${block.week}d${block.slots ? block.slots[d - 1] : d}`;
+        if (!p.days[back] || !hasLoggedWork(p.days[back])) p.days[back] = rec;
+        else if (hasLoggedWork(rec) || rec.note) kept[id] = rec;
+      } else if (hasLoggedWork(rec) || rec.note) {
+        // a light day you trained stays in your history (never as a deload to undo)
+        kept[id] = rec;
+      }
       if (s.session?.pid === pid && s.session?.dayId === id) s.session = null;
+    }
+    if (Object.keys(kept).length) {
+      (p.removedDeloads || (p.removedDeloads = [])).push({ block: { ...block }, removedAt: Date.now(), days: kept });
     }
   });
   return true;
@@ -961,12 +1076,18 @@ export function restartProgram(pid) {
   store.update((s) => {
     const p = s.programs[pid];
     const kept = Object.fromEntries(Object.entries(p.days || {}).filter(([, r]) => r && !r.auto));
+    // removed deload weeks' logged days belong to this run's history too
+    const removed = p.removedDeloads || [];
+    for (const a of removed) Object.assign(kept, a.days);
     if (Object.keys(kept).length || (p.fatigue || []).length) {
+      const setup = JSON.parse(JSON.stringify(p.setup || {}));
+      setup.deloads = [...(setup.deloads || []), ...removed.map((a) => a.block)];
       (p.runs || (p.runs = [])).push({
         startedAt: p.startedAt || null, endedAt: Date.now(),
-        setup: JSON.parse(JSON.stringify(p.setup || {})), days: kept, fatigue: p.fatigue || [],
+        setup, days: kept, fatigue: p.fatigue || [],
       });
     }
+    p.removedDeloads = [];
     p.days = {};
     p.fatigue = [];
     p.startedAt = Date.now();
@@ -1077,6 +1198,7 @@ export function startWeekHere(pid, week, slot, dateISO) {
   // `date` exactly.
   const shift = calIndexOf((week - 1) * 7, pid) - (week - 1) * 7;
   const anchor = new Date(y, m - 1, d - shift, 12);
+  pinLoggedDates(pid);
   store.update((s) => {
     const su = s.programs[pid].setup;
     if (prepFrozen) su.prepMap = prepFrozen;

@@ -15,14 +15,15 @@ import {
 import * as store from '../state.js';
 import {
   historyFor, bestWeight, setNote, markDay, seedBefore, patchPlan, dayIdsForScope,
-  isLiveDay, dayProgress, insertDeload, deloadPlanFor,
+  isLiveDay, dayProgress, insertDeload, deloadPlanFor, deloadStartChoices, removeDeload,
   startWeekHere, startWeekChoices, repeatPlanForWeek, insertRepeat,
+  NAMED, namesFor, nameKey, renameEverywhere,
 } from '../completion.js';
 import {
-  dateForId, fmtDate, weekdayName, progOfWeekday, toISO, idToIndex, indexToId, todayIndex,
+  dateForId, loggedDateFor, fmtDate, weekdayName, progOfWeekday, toISO, idToIndex, indexToId, todayIndex,
   WEEKDAY_NAMES, weekSwaps, currentWeek, todaySlot, todayId, deloadDayId, weekIdsInOrder,
   mapForWeek, usualMapForWeek, saveWeekArrangement, clearWeekArrangement, isCustomWeek,
-  weekStartWd, dateForIndex, realToday, prepWeeks, prepWeekIds, dayLabel,
+  weekStartWd, dateForIndex, realToday, prepWeeks, prepWeekIds, dayLabel, deloadBlocks, isDayPast,
 } from '../schedule.js';
 import { fmtMs } from '../timers.js';
 import { lineChart } from '../charts.js';
@@ -57,7 +58,7 @@ export function historySheet(exId, mode, name) {
   const rows = list.slice(-14).reverse().map((entry) => {
     const day = getDay(entry.pid, entry.dayId) || { week: null, d: null };
     // an earlier run (before a Restart) has its own dates, not today's schedule
-    const date = entry.run ? (entry.at ? new Date(entry.at) : null) : dateForId(entry.dayId, entry.pid);
+    const date = entry.run || entry.archived ? (entry.at ? new Date(entry.at) : null) : loggedDateFor(entry.dayId, entry.pid);
     const setsTxt = entry.sets.map((s) => {
       const wuTag = entry.wu > 0 && s.i < entry.wu ? 'WU ' : '';
       const reps = s.reps ?? (s.done ? entry.defReps : null);
@@ -72,7 +73,8 @@ export function historySheet(exId, mode, name) {
       h('div', { class: 'row' },
         h('div', { class: 'grow' },
           h('div', { class: 'small', style: 'font-weight:700' },
-            entry.run ? `${/^k/.test(entry.dayId) ? 'Deload' : /^e/.test(entry.dayId) ? 'Prep' : `Week ${day.week ?? '–'}`} · earlier run`
+            entry.archived ? `${entry.deload ? 'Deload' : 'Before a deload'} · removed week`
+              : entry.run ? `${/^k/.test(entry.dayId) ? 'Deload' : /^e/.test(entry.dayId) ? 'Prep' : `Week ${day.week ?? '–'}`} · earlier run`
               : dayLabel(entry.pid, entry.dayId),
             entry.alt ? h('span', { class: 'chip info', style: 'margin-left:6px' }, `↔ ${entry.alt}`) : null,
             entry.mode === 'cable' ? h('span', { class: 'chip info', style: 'margin-left:6px' }, 'cable') : null,
@@ -113,6 +115,19 @@ export function historySheet(exId, mode, name) {
     ex.note ? h('div', { class: 'banner', style: 'font-weight:500' }, ex.note) : null,
     weights.length >= 2 ? h('div', { class: 'card chartwrap', html: lineChart(weights, { unit: 'kg' }) })
       : boxes.length >= 2 ? h('div', { class: 'card chartwrap', html: lineChart(boxes, { unit: 'cm' }) }) : null,
+    // a name typed on an "exercise of choice": fold it into another name
+    name && NAMED.has(exId) && list.length ? h('button', {
+      class: 'btn sm', style: 'margin-bottom:10px',
+      onclick: () => {
+        const others = namesFor(exId).filter((n) => nameKey(n) !== nameKey(name));
+        const to = prompt(`Rename “${name.trim()}” everywhere it was logged.${others.length ? `\nTo merge it into another, type that name: ${others.join(', ')}` : ''}`, name.trim());
+        if (to == null || !to.trim() || nameKey(to) === nameKey(name)) return;
+        const n = renameEverywhere(exId, name, to);
+        toast(n ? `Renamed ${n} logged session${n === 1 ? '' : 's'} to “${to.trim()}”` : 'Nothing to rename');
+        closeSheet();
+        historySheet(exId, mode, to);
+      },
+    }, '✎ Rename or merge this name') : null,
     rows.length
       ? h('div', {}, h('div', { class: 'section-title' }, 'Log'), ...rows)
       : h('div', { class: 'chart-empty' }, 'No logged sessions yet — tick sets and enter weights to build history.'),
@@ -559,38 +574,76 @@ export function repeatWeekSheet(pid, week, rerender) {
 
 // --- insert a deload week ----------------------------------------------------
 export function deloadSheet(pid, rerender) {
-  const plan = deloadPlanFor(pid);
-  if (!plan) { toast('No week left to deload'); return; }
-  const first = dateForId(indexToId(plan.at + plan.d0 - 1, pid), pid);
-  const moved = [];
-  for (let d = 1; d < plan.d0; d++) if (store.day(indexToId(plan.at + d - 1, pid), pid)) moved.push(d);
+  const choices = deloadStartChoices(pid);
+  // deloads already planned (not repeats) that haven't finished yet
+  const planned = deloadBlocks(pid).filter((b) => !b.repeat)
+    .filter((b) => !isDayPast(pid, deloadDayId(b.id, 7)));
+  if (!choices.length && !planned.length) { toast('No week left to deload'); return; }
 
-  openSheet(
-    h('div', { class: 'h2', style: 'margin-bottom:2px' }, '🌙 Insert a deload week'),
-    h('div', { class: 'small dim', style: 'margin-bottom:12px' },
-      `Starting today, ${plan.deloadDays} day${plan.deloadDays > 1 ? 's' : ''} to the end of this week.`),
-    h('div', { class: 'card', style: 'padding:12px' },
-      h('div', { class: 'small' }, 'Every exercise drops to one set, weights around 60% of your last. Cardio carries on as normal.'),
+  const label = (i) => {
+    const id = indexToId(i, pid);
+    const d = dateForIndex(i, pid);
+    const isToday = d && toISO(d) === toISO(realToday(pid));
+    return `${isToday ? 'Today · ' : ''}${d ? fmtDate(d) : ''} — ${dayLabel(pid, id).replace(/^Week \d+ · /, `W${Math.floor(i / 7) + 1} · `)}`;
+  };
+  const sel = h('select', { class: 'sel', style: 'margin-top:6px' },
+    ...choices.slice(0, 63).map((i) => h('option', { value: String(i) }, label(i))));
+  const info = h('div');
+  const btn = h('button', { class: 'btn primary block', style: 'margin-top:12px' });
+  const render = () => {
+    const plan = deloadPlanFor(pid, undefined, +sel.value);
+    if (!plan) { info.replaceChildren(); btn.disabled = true; return; }
+    btn.disabled = false;
+    const first = dateForIndex(plan.start, pid);
+    const moved = [];
+    for (let d = 1; d < plan.d0; d++) if (store.day(indexToId(plan.at + d - 1, pid), pid)) moved.push(d);
+    info.replaceChildren(
+      h('div', { class: 'small', style: 'margin-top:10px' },
+        `${plan.deloadDays} deload day${plan.deloadDays > 1 ? 's' : ''}, to the end of Week ${plan.week}. `
+        + 'Every exercise drops to one set, weights around 60% of your last. Cardio carries on as normal.'),
       h('div', { class: 'small', style: 'margin-top:8px' },
         `Then Week ${plan.week} starts again from Day 1 at full volume — nothing is skipped or renumbered, `
         + 'and every later day moves a week later.'),
+      plan.d0 > 1 ? h('div', { class: 'tiny faint', style: 'margin-top:8px' },
+        `Days 1–${plan.d0 - 1} of Week ${plan.week} stay full sessions inside the deload week`
+        + (moved.length ? ', with everything you logged on them.' : '.')) : null,
       first ? h('div', { class: 'tiny faint', style: 'margin-top:8px' },
         `Week ${plan.week} Day ${plan.d0} moves from ${fmtDate(first)} to ${fmtDate(new Date(first.getTime() + 7 * 86400000))}.`) : null,
-      moved.length ? h('div', { class: 'tiny faint', style: 'margin-top:8px' },
-        `The ${moved.length} day${moved.length > 1 ? 's' : ''} you already trained this week move into the deload week, `
-        + 'with everything you logged, so the replay starts clean.') : null,
-    ),
-    h('button', {
-      class: 'btn primary block', style: 'margin-top:12px',
-      onclick: () => {
-        const b = insertDeload(pid);
-        closeSheet();
-        if (!b) { toast('Could not insert a deload'); return; }
-        toast('Deload week inserted');
-        location.hash = '#/today';
-        rerender?.();
-      },
-    }, `Insert ${plan.deloadDays} deload day${plan.deloadDays > 1 ? 's' : ''}`),
+    );
+    btn.textContent = first && toISO(first) === toISO(realToday(pid)) ? 'Start the deload today' : `Plan it for ${first ? fmtDate(first) : 'that day'}`;
+  };
+  sel.addEventListener('change', render);
+  btn.addEventListener('click', () => {
+    const b = insertDeload(pid, undefined, +sel.value);
+    closeSheet();
+    if (!b) { toast('Could not insert a deload'); return; }
+    toast(+sel.value === choices[0] ? 'Deload week inserted' : 'Deload planned');
+    location.hash = '#/today';
+    rerender?.();
+  });
+  if (choices.length) render();
+
+  openSheet(
+    h('div', { class: 'h2', style: 'margin-bottom:2px' }, '🌙 Insert a deload week'),
+    choices.length ? h('div', { class: 'card', style: 'padding:12px' },
+      h('div', { class: 'small', style: 'font-weight:700' }, 'Start on'),
+      sel, info) : null,
+    choices.length ? btn : null,
+    planned.length ? h('div', { class: 'card', style: 'padding:12px;margin-top:12px' },
+      h('div', { class: 'small', style: 'font-weight:700;margin-bottom:6px' }, 'Planned deloads'),
+      ...planned.map((b) => {
+        const d = dateForId(deloadDayId(b.id, b.d0), pid);
+        return h('div', { class: 'row', style: 'gap:8px;margin-top:6px' },
+          h('div', { class: 'grow small' }, `Week ${b.week} · from ${d ? fmtDate(d) : '—'}`),
+          h('button', {
+            class: 'btn sm',
+            onclick: () => {
+              if (!confirm('Remove this deload? Every later day moves a week earlier. Anything you logged on it stays in your history.')) return;
+              removeDeload(pid, b.id);
+              closeSheet(); toast('Deload removed'); rerender?.();
+            },
+          }, '✕ Remove'));
+      })) : null,
     h('button', { class: 'btn block', style: 'margin-top:8px', onclick: closeSheet }, 'Cancel'),
   );
 }

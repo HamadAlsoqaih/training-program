@@ -22,7 +22,7 @@ import {
   toggleSkipExercise, toggleSkipSet, deleteSet, addSet, moveExercise, moveSection,
   hasCustomPlan, resetDayPlan, setExerciseOrder,
   insertDeload, removeDeload, deloadPlanFor, isEasyDay, removeExercise, restoreExercise, saveDayFields,
-  deloadHasWork, namesFor, nameKey, rememberMode, NAMED,
+  deloadHasWork, namesFor, nameKey, rememberMode, NAMED, similarName,
   setRestInstead, optionalDayToMoveHere, moveOptionalHere,
 } from '../completion.js';
 import {
@@ -736,7 +736,14 @@ function exerciseCard(ctx, entry, pos, count) {
     const names = namesFor(item.ex);
     const listId = `names-${item.ex}`;
     const save = (v) => {
-      const val = v.trim();
+      let val = v.trim().replace(/\s+/g, ' ');
+      if (val === alt) return;
+      // almost a name you used before? A typo would start a separate history.
+      const near = similarName(item.ex, val);
+      if (near && confirm(`“${val}” looks like “${near}”, which you logged before. Use “${near}”?\n\nCancel keeps “${val}” as a separate exercise.`)) {
+        val = near;
+        nameIn.value = near;
+      }
       if (val === alt) return;
       setExerciseField(pid, dayId, key, { alt: val });
       refreshCard(ctx, key);        // weights and hints follow the name
@@ -1511,7 +1518,7 @@ function footerButtons(pid, dayId, rec, prog, rerender) {
     wrap.append(h('button', {
       class: 'btn sm grow',
       onclick: () => {
-        if (!confirm('Remove this deload week? The days you trained before it go back where they were.')) return;
+        if (!confirm('Remove this deload week? Every later day moves a week earlier. Anything you logged on it stays in your history.')) return;
         removeDeload(pid, dl.block);
         toast('Deload removed');
         location.hash = '#/today';

@@ -4,6 +4,32 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## v22 — Deload when you choose, and nothing gets lost
+
+- **Deload on a chosen day:** “Insert deload week” lets you pick the start —
+  today, or any later day you haven't reached. A planned deload is listed in the
+  same sheet and can be removed before it starts (or after, from its day).
+- **Removing a deload keeps what you logged on it.** Its light sessions stay
+  in your history (marked “removed week”), and go with the run on a Restart.
+- **Two copies open at once** (home-screen app and a tab, or two tabs) no
+  longer overwrite each other. Before saving, a copy picks up anything the
+  other saved, and redraws when the other one saves.
+- **Future days follow the current program.** Days that only had edits made
+  ahead of time (skip, sets, reps for the phase) were stuck on an old layout;
+  they now show the current exercises — Upper A no longer shows the cable
+  lateral raise. Logged days still show exactly what you trained.
+- **Names:** typing a name that's almost one you used before (“Rope Pushdwn”)
+  asks whether you meant it. The exercise's history has “Rename or merge this
+  name” to fold one name into another everywhere.
+- **Logged days keep their date** when you change the usual week, the week
+  start, or insert/remove a deload — stats, history and notes use the day it
+  really happened.
+- **Import:** a backup with a program this version doesn't have says so, and
+  that program is kept in your data and in your next backup instead of being
+  dropped.
+- **Volume** for warm-up/working-set exercises: warm-up sets count 0, working
+  sets ticked without reps count 8.
+
 ## v21 — Numbers you can trust, and the volleyball day as a rest day
 
 - **“✓ all” keeps the weights:** each set saves the weight its box shows (a

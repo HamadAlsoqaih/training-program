@@ -9,7 +9,7 @@ import { getProgram, getDay, totalDays, totalWeeks, EX } from './program.js';
 import * as store from './state.js';
 import { historyIndex, historyGroups, dayProgress, weekProgress, bestWeight, setVolume } from './completion.js';
 import { bestBox, boxDir } from './fields.js';
-import { indexToId, dateForIndex, dateForId, toISO, deloadBlocks } from './schedule.js';
+import { indexToId, dateForIndex, dateForId, loggedDateFor, toISO, deloadBlocks } from './schedule.js';
 import { jumpVolumeByWeek, jumpContactsForDay, isJump } from './analytics.js';
 
 const round = (n, p = 1) => Math.round(n * 10 ** p) / 10 ** p;
@@ -47,7 +47,7 @@ export function buildProgramReport(pid) {
     if (getDay(pid, id)?.sections.some((x) => x.tag === 'cardio')) cardioTotal++;
     if (rec?.cardioDone) { cardio++; weekly[w].cardioSessions++; }
     if (rec?.elapsedMs && !rec.auto) { gymMs += rec.elapsedMs; weekly[w].gymTimeMin += Math.round(rec.elapsedMs / 60000); }
-    if (rec?.note) notes.push({ dayId: id, date: isoOrNull(dateForIndex(i, pid)), note: rec.note });
+    if (rec?.note) notes.push({ dayId: id, date: isoOrNull(loggedDateFor(id, pid)), note: rec.note });
     const jc = jumpContactsForDay(pid, id);
     if (jc) weekly[w].jumpContacts += Math.round(jc);
   }
@@ -65,7 +65,7 @@ export function buildProgramReport(pid) {
       for (const st of r.sets) {
         if (!st.done) continue;
         sets++;
-        vol += setVolume(st, r.defReps);
+        vol += setVolume(st, r);
         if (st.weight != null) { if (first === null) first = +st.weight; lastW = +st.weight; }
       }
     }
@@ -74,7 +74,7 @@ export function buildProgramReport(pid) {
       : list.find((r) => !r.deload && r.sets.some((st) => +st.weight === best));
     if (best != null) {
       prs.push({ exercise: exId, name: label, variant: nk || undefined, weightKg: best,
-        date: bestRec ? isoOrNull(dateForId(bestRec.dayId, pid)) : null });
+        date: bestRec ? isoOrNull(loggedDateFor(bestRec.dayId, pid)) : null });
     }
     setsDone += sets;
     volumeKg += vol;
@@ -102,7 +102,7 @@ export function buildProgramReport(pid) {
       for (const st of r.sets) {
         if (!st.done) continue;
         weekly[w].setsDone++;
-        weekly[w].volumeKg += setVolume(st, r.defReps);
+        weekly[w].volumeKg += setVolume(st, r);
       }
     }
   }

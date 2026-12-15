@@ -48,6 +48,8 @@ jobs:
         run: node tests/restdays.mjs
       - name: Tick-all weights, reps, last time, load and optional rest day checks
         run: node tests/round4.mjs
+      - name: Deload on a chosen day, two open copies, layouts, names, dates, import
+        run: node tests/round5.mjs
       - name: Notification server checks
         run: npm ci --no-audit --no-fund && node tests/notify.mjs
 

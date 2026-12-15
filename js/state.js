@@ -33,6 +33,7 @@
 // }
 // ============================================================================
 import { PROGRAM_LIST, DEFAULT_PROGRAM, V1_PROGRAM } from './registry.js';
+import { hasLoggedWork, remapToCurrent } from './layouts.js';
 
 const KEY = 't15.state.v1'; // key kept stable so existing installs migrate in place
 
@@ -43,6 +44,7 @@ const emptyProgram = () => ({
   days: {},
   fatigue: [],
   runs: [],   // earlier runs put aside by "Restart": { startedAt, endedAt, setup, days, fatigue }
+  removedDeloads: [],   // deload weeks you removed, with their logged days: { block, removedAt, days }
 });
 
 const DEFAULTS = () => ({
@@ -67,14 +69,23 @@ const DEFAULTS = () => ({
   onboarded: false,
 });
 
+// The exact text this copy of the app last read or wrote. If storage holds
+// anything else, another copy (the home-screen app and a browser tab, or two
+// tabs) saved since — see syncFromStorage().
+let lastRaw = null;
 let state = load();
 let revision = 0;           // bumped on every write — memo caches key off this
 const listeners = new Set();
 
+function readRaw() {
+  try { return localStorage.getItem(KEY); } catch { return null; }
+}
+
 function load() {
   let parsed = null;
+  const raw = readRaw();
+  lastRaw = raw;
   try {
-    const raw = localStorage.getItem(KEY);
     if (raw) parsed = JSON.parse(raw);
   } catch { /* corrupt storage → start clean */ }
   if (!parsed) return DEFAULTS();
@@ -103,12 +114,21 @@ function hydrate(saved) {
       days: s.days || {},
       fatigue: s.fatigue || [],
       runs: Array.isArray(s.runs) ? s.runs : [],
+      removedDeloads: Array.isArray(s.removedDeloads) ? s.removedDeloads : [],
     };
   }
   freezeLayouts(programs);
+  // A program this version doesn't know (a backup from a newer version, or a
+  // program since retired) is never thrown away: it is kept as-is so it comes
+  // back out in the next export.
+  const extraPrograms = { ...(saved.extraPrograms || {}) };
+  for (const [id, b] of Object.entries(saved.programs || {})) {
+    if (!PROGRAM_LIST.some((p) => p.id === id) && b && typeof b === 'object') extraPrograms[id] = b;
+  }
   return {
     ...base, ...saved,
     programs,
+    extraPrograms,
     settings: migrateAccent({ ...base.settings, ...(saved.settings || {}) }, saved.settings),
     activeProgram: PROGRAM_LIST.some((p) => p.id === saved.activeProgram)
       ? saved.activeProgram : DEFAULT_PROGRAM,
@@ -116,32 +136,37 @@ function hydrate(saved) {
 }
 
 // A program that changes what sits inside its sessions bumps `layoutVersion`.
-// Every day already on record (this run and earlier runs) is stamped with the
-// layout it was logged on, so it keeps showing — and indexing — exactly the
-// exercises you trained. Days without a stamp use the current layout.
+// Every day with something LOGGED (this run and earlier runs) is stamped with
+// the layout it was logged on, so it keeps showing — and indexing — exactly
+// the exercises you trained. A day with nothing logged (edits made ahead of
+// time, a name or band pick) follows the current layout instead: its keys are
+// translated by exercise (layouts.js). That also repairs future days that an
+// earlier version froze on an old layout.
 function freezeLayouts(programs) {
   for (const p of PROGRAM_LIST) {
     const target = p.layoutVersion || 1;
     const b = programs[p.id];
     if (!b || target <= 1) continue;
     const cur = b.setup.layoutV || 1;
-    if (cur >= target) continue;
-    const stamp = (days) => {
-      for (const rec of Object.values(days || {})) {
-        if (rec && typeof rec === 'object' && !rec.lv && !untouched(rec)) rec.lv = cur;
-      }
-    };
-    stamp(b.days);
-    for (const r of b.runs || []) stamp(r.days);
+    if (cur < target) {
+      const stamp = (days) => {
+        for (const rec of Object.values(days || {})) {
+          if (rec && typeof rec === 'object' && !rec.lv && hasLoggedWork(rec)) rec.lv = cur;
+        }
+      };
+      stamp(b.days);
+      for (const r of b.runs || []) stamp(r.days);
+      for (const a of b.removedDeloads || []) stamp(a.days);
+    }
+    // this run: anything not logged, still on an older layout → current
+    const from = (rec) => rec.lv || (cur < target ? cur : 0);
+    for (const [id, rec] of Object.entries(b.days || {})) {
+      if (!rec || typeof rec !== 'object' || hasLoggedWork(rec)) continue;
+      const lv = from(rec);
+      if (lv && lv < target) b.days[id] = remapToCurrent(p.id, b.setup, id, rec, lv);
+    }
     b.setup = { ...b.setup, layoutV: target };
   }
-}
-
-// A record that only exists (opened, nothing logged, no edits, no status) has
-// nothing tied to the old layout, so it moves to the new one.
-function untouched(rec) {
-  return Object.keys(rec).every((k) => k === 'status' || k === 'ex')
-    && !rec.status && !Object.keys(rec.ex || {}).length;
 }
 
 // v1 → v2: the old single-program save becomes the 15-week program's bucket.
@@ -178,7 +203,9 @@ export const onSaveError = (fn) => { saveErrorListeners.add(fn); return () => sa
 
 function persist() {
   try {
-    localStorage.setItem(KEY, JSON.stringify(state));
+    const raw = JSON.stringify(state);
+    localStorage.setItem(KEY, raw);
+    lastRaw = raw;
     saveFailed = false;
   } catch (e) {
     console.error('persist failed', e);
@@ -190,11 +217,46 @@ function persist() {
 export const get = () => state;
 export const rev = () => revision;
 
+// Another copy of the app saved since this one last read? Then pick up what it
+// saved before changing anything, so this copy never writes back an older
+// state over it. Every change goes through update(fn), which re-applies the
+// change on top of the latest save — sets logged in either copy all survive.
+export function syncFromStorage() {
+  const raw = readRaw();
+  if (raw == null || raw === lastRaw) return false;
+  const fresh = load();
+  if (!fresh) return false;
+  state = fresh;
+  revision++;
+  return true;
+}
+
 export function update(fn) {
+  syncFromStorage();
   fn(state);
   revision++;
   persist();
   listeners.forEach((l) => { try { l(state); } catch (e) { console.error(e); } });
+}
+
+// Live: when the other copy saves (or this one comes back to the front),
+// redraw with its changes.
+const externalListeners = new Set();
+// Called after this copy picked up a save made by another copy, so the screen
+// can redraw with it.
+export function onExternalChange(fn) { externalListeners.add(fn); return () => externalListeners.delete(fn); }
+const pickUp = () => {
+  if (!syncFromStorage()) return;
+  listeners.forEach((l) => { try { l(state); } catch (e) { console.error(e); } });
+  externalListeners.forEach((l) => { try { l(state); } catch (e) { console.error(e); } });
+};
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('storage', (e) => { if (e.key === KEY || e.key === null) pickUp(); });
+  window.addEventListener('focus', pickUp);
+  window.addEventListener('pageshow', pickUp);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pickUp(); });
+  }
 }
 
 export function subscribe(fn) {
@@ -264,7 +326,11 @@ export function previewBackup(text) {
       else if (dayStamp(rec) > dayStamp(mine[id])) newer++;
     }
   }
-  return { exportedAt, days, added, newer };
+  // programs this app version doesn't run: kept, not imported into the plan
+  const unknown = Object.entries(incoming.extraPrograms || {}).map(([id, b]) => ({
+    id, days: Object.keys(b?.days || {}).length + (b?.runs || []).reduce((n, r) => n + Object.keys(r?.days || {}).length, 0),
+  }));
+  return { exportedAt, days, added, newer, unknown };
 }
 
 // mode 'merge': days only in the backup are added; a day on both sides keeps
@@ -312,6 +378,8 @@ export function importJson(text, mode /* 'replace' | 'merge' */) {
           mine.started = true; mine.startedAt = theirs.startedAt; mine.setup = theirs.setup;
         }
       }
+      // Unknown programs ride along untouched (this phone's copy wins a tie).
+      s.extraPrograms = { ...(incoming.extraPrograms || {}), ...(s.extraPrograms || {}) };
       if (!s.onboarded && incoming.onboarded) {
         s.onboarded = true;
         s.activeProgram = incoming.activeProgram;

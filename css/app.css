@@ -715,3 +715,7 @@ html.sorting-now, html.sorting-now * { -webkit-user-select: none !important; use
 .vbcell .numbox { width: 100%; min-width: 0; height: 46px; border-radius: 12px;   background: var(--bg2); border: 1.5px solid var(--line);   text-align: center; font-weight: 700; font-size: 15px;   -moz-appearance: textfield; appearance: textfield; width: 100%; min-width: 0; text-align: center; }
 .vbcell .numbox:focus { outline: none; border-color: var(--accent); }
 .vblast { text-align: center; }
+
+/* "exercise of choice": names typed before, tap to reuse */
+.namechips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.namechips .chip { min-height: 30px; padding: 4px 10px; font-size: 12px; cursor: pointer; }

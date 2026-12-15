@@ -17,7 +17,7 @@ import * as store from './state.js';
 import { todayId, programStatus } from './schedule.js';
 import { DEFAULT_PROGRAM, PROGRAMS, isHidden } from './program.js';
 import { onCountdown, extendCountdown, skipCountdown, fmtMs, acquireWakeLock, releaseWakeLock } from './timers.js';
-import { closeStaleSession, migrateEasyStart } from './completion.js';
+import { closeStaleSession, migrateEasyStart, seedLastModes } from './completion.js';
 import { initPush } from './push.js';
 import { renderDay, renderProgramGate } from './views/day.js';
 import { renderPrograms, renderProgram, renderPhase, renderWeek } from './views/programview.js';
@@ -140,6 +140,7 @@ function closeForgotten() {
   return true;
 }
 // phones that started with the first easy-start version move to prep weeks
+seedLastModes();
 if (migrateEasyStart().length) toast('Easy start is now 2 prep weeks before Week 1 — your program starts after them', 5000);
 closeForgotten();
 setInterval(() => { if (closeForgotten()) render({ keepScroll: true }); }, 60e3);

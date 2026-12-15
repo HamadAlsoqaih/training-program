@@ -40,7 +40,9 @@ export function vbSessions() {
   const list = [];
   for (const p of PROGRAM_LIST) {
     const b = store.prog(p.id);
-    const sources = [{ run: 0, days: b.days }].concat((b.runs || []).map((r, i) => ({ run: i + 1, days: r.days || {} })));
+    const sources = [{ run: 0, days: b.days }]
+      .concat((b.removedDeloads || []).map((a) => ({ run: 0, days: a.days || {} })))
+      .concat((b.runs || []).map((r, i) => ({ run: i + 1, days: r.days || {} })));
     for (const src of sources) {
       for (const [dayId, rec] of Object.entries(src.days || {})) {
         for (const [key, x] of Object.entries(rec?.ex || {})) {

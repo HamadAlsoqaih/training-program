@@ -94,7 +94,7 @@ const withSession = (dayId, startedAt, setsAt, extra = {}) => store.update((s) =
   d.w1d4 = { status: null, ex: {}, note: 'theirs-tie', updatedAt: 3000 };
   d.w1d5 = { status: 'done', ex: {}, note: 'theirs-only' };
   const text = JSON.stringify(backup);
-  eq('preview', store.previewBackup(text), { exportedAt: backup.exportedAt, days: 4, added: 1, newer: 1 });
+  eq('preview', store.previewBackup(text), { exportedAt: backup.exportedAt, days: 4, added: 1, newer: 1, unknown: [] });
   store.importJson(text, 'merge');
   const got = store.get().programs.p15.days;
   eq('merge: newer backup day wins', got.w1d1.note, 'theirs-new');

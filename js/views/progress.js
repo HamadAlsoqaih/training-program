@@ -8,7 +8,7 @@ import {
 } from '../program.js';
 import * as store from '../state.js';
 import { dayProgress, weekProgress, historyFor, plannedDay, NAMED, namesFor } from '../completion.js';
-import { todayIndex, elapsedIndex, indexToId, dateForId, fmtDate, weekdayName, currentWeek, weekdayOfPos, WEEKDAY_NAMES, prepWeeks, prepWeekIds, todayId } from '../schedule.js';
+import { todayIndex, elapsedIndex, indexToId, dateForId, loggedDateFor, fmtDate, weekdayName, currentWeek, weekdayOfPos, WEEKDAY_NAMES, prepWeeks, prepWeekIds, todayId } from '../schedule.js';
 import { fmtMs } from '../timers.js';
 import { boxDir } from '../fields.js';
 import { lineChart, barChart } from '../charts.js';
@@ -161,7 +161,7 @@ export function renderProgress(rerender) {
     container.append(h('div', { class: 'section-title' }, 'Notes'));
     for (const x of notes) {
       container.append(h('a', { class: 'card', style: 'display:block;padding:10px 12px', href: `#/day/${pid}/${x.id}` },
-        h('div', { class: 'tiny faint', style: 'font-weight:700' }, `${labelOf(pid, x.id)} · ${fmtDate(dateForId(x.id, pid))}`),
+        h('div', { class: 'tiny faint', style: 'font-weight:700' }, `${labelOf(pid, x.id)} · ${fmtDate(loggedDateFor(x.id, pid))}`),
         h('div', { class: 'small dim', style: 'margin-top:3px;white-space:pre-wrap' }, x.rec.note),
       ));
     }

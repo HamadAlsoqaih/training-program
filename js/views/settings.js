@@ -12,7 +12,7 @@ import { seedBefore, clearEmptyDeloadsFrom, restartProgram, saveUsualWeek } from
 import { VISIBLE_PROGRAMS, getProgram, getWeek, daySlotsFor } from '../program.js';
 import {
   idToIndex, toISO, DEFAULT_DAY_MAP, WEEKDAY_NAMES, dayMap, todayIndex, currentWeek,
-  fmtDate, realToday, weekStartWd, deloadBlocks, saveWeekArrangement, todaySlot, dateForId, prepWeekIds, weekIdsInOrder,
+  fmtDate, realToday, weekStartWd, deloadBlocks, saveWeekArrangement, todaySlot, dateForId, prepWeekIds, weekIdsInOrder, pinLoggedDates,
 } from '../schedule.js';
 import { whereAmISheet, openSheet, closeSheet } from './sheets.js';
 import { makeSwappable } from '../dragsort.js';
@@ -480,6 +480,9 @@ export function renderSettings(rerender) {
         h('div', { class: 'small dim', style: 'margin-bottom:12px' },
           `${when ? `Saved ${when}. ` : ''}It has ${info.days} logged day${info.days === 1 ? '' : 's'}`
           + ` — ${info.added} not on this phone, ${info.newer} newer than this phone’s copy.`),
+        info.unknown?.length ? h('div', { class: 'small', style: 'margin-bottom:12px;color:var(--warn)' },
+          `⚠ This backup also has ${info.unknown.map((u) => `“${u.id}” (${u.days} day${u.days === 1 ? '' : 's'})`).join(', ')}`
+          + ' — a program this version of the app doesn’t have. It’s kept in your data and in your next backup, but it won’t show in the app.') : null,
         h('div', { class: 'small', style: 'margin-bottom:6px' },
           h('b', {}, 'Merge'), ' adds the days you don’t have. When both have the same day, the one changed most recently wins.'),
         h('div', { class: 'small', style: 'margin-bottom:14px' },
@@ -563,6 +566,8 @@ export function renderSettings(rerender) {
             rerender(); return;
           }
           // A new week start moves the whole calendar, so it starts over clean.
+          // Days already logged keep the date they happened on.
+          pinLoggedDates(pid);
           store.update((st) => {
             const su = st.programs[pid].setup;
             su.dayMap = mapper.getMap();

@@ -40,6 +40,8 @@ jobs:
         run: node tests/fields.mjs
       - name: Re:Zero v2, start week and repeat week checks
         run: node tests/rezero.mjs
+      - name: Re:Zero v3 Upper A and program list checks
+        run: node tests/v3.mjs
       - name: Notification server checks
         run: npm ci --no-audit --no-fund && node tests/notify.mjs
 

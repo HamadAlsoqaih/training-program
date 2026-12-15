@@ -4,6 +4,20 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## v19 — Only Re:Zero on offer, Upper A tidy-up
+
+- **Programs:** only Re:Zero shows on the Programs page, the start screen and
+  Settings, and it is the default for a fresh install. The 15-Week, 12-Week and
+  12-Week+ programs are hidden, not deleted: their logged days, history and
+  records still load, and a phone still set to one of them keeps working.
+- **Re:Zero Upper A (layout v3):** pec deck now comes before the lateral raise +
+  face pull superset, and the standalone cable lateral raise is gone. Days
+  logged before this keep the exact exercises, order and sets they were logged
+  with (records are stamped `lv: 2`); a day you only opened moves to the new
+  layout.
+
+---
+
 ## v18 — Re:Zero v2, Start Week here, Repeat this week, volleyball card
 
 **Re:Zero, new layout**

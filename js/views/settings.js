@@ -9,7 +9,7 @@
 import { h, toast } from '../util.js';
 import * as store from '../state.js';
 import { seedBefore, clearEmptyDeloadsFrom, restartProgram, saveUsualWeek } from '../completion.js';
-import { PROGRAM_LIST, getProgram, getWeek, daySlotsFor } from '../program.js';
+import { VISIBLE_PROGRAMS, getProgram, getWeek, daySlotsFor } from '../program.js';
 import {
   idToIndex, toISO, DEFAULT_DAY_MAP, WEEKDAY_NAMES, dayMap, todayIndex, currentWeek,
   fmtDate, realToday, weekStartWd, deloadBlocks, saveWeekArrangement, todaySlot, dateForId, prepWeekIds, weekIdsInOrder,
@@ -299,7 +299,7 @@ export function renderStart(pid, onDone, { restart = false } = {}) {
     // Starting something new (first run or a program not begun yet): pick it here.
     !bucket.started ? h('div', { class: 'card' },
       h('div', { class: 'h2', style: 'margin-bottom:8px' }, '🏋️ Choose your program'),
-      ...PROGRAM_LIST.map((p) => {
+      ...VISIBLE_PROGRAMS.map((p) => {
         const on = p.id === pid;
         const started = store.prog(p.id).started;
         return h('button', {
@@ -512,7 +512,7 @@ export function renderSettings(rerender) {
       h('div', { class: 'h2', style: 'font-size:14px;margin-bottom:6px' }, '🏋️ Active program'),
       h('div', { class: 'tiny faint', style: 'margin-bottom:8px' },
         'The Today tab follows this program. Switching keeps every program’s progress.'),
-      ...PROGRAM_LIST.map((p) => h('button', {
+      ...(VISIBLE_PROGRAMS.some((p) => p.id === pid) ? VISIBLE_PROGRAMS : [program, ...VISIBLE_PROGRAMS]).map((p) => h('button', {
         class: `btn block${p.id === pid ? ' primary' : ''}`, style: 'margin-bottom:8px;justify-content:space-between',
         onclick: () => {
           if (p.id === pid) { location.hash = `#/program/${p.id}`; return; }

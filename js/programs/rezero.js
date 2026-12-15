@@ -62,7 +62,23 @@ const rehab = () => ({
 // no separate warm-up, and the main lift's third set rests the same.
 const MINI = 'Mini set — pairs with sets 1–2 of the main lift, no warm-up';
 
+// Upper A from v3: pec deck moves up before the lateral raise + face pull
+// superset, and the standalone cable lateral raise is gone.
 const upperA = () => ({
+  title: 'Push + Mini Pull', tag: 'strength', items: [
+    it('chest_press', sr(3, 10), 0, { ss: 'ua1', note: `${R810}. Until it is completely pain-free, keep 3×8–10; after that 2×6–8 at 2:00 rest.` }),
+    it('lat_pulldown', sr(2, 10), 120, { ss: 'ua1', note: MINI }),
+    it('box_pushup', sr(3, 10), 0, { ss: 'ua2', note: R810 }),
+    it('seated_row', sr(2, 10), 90, { ss: 'ua2', note: MINI }),
+    it('pec_deck', sr(3, 10), 60, { note: R810 }),
+    it('lateral_raise', sr(3, 10), 0, { ss: 'ua3', note: R810 }),
+    it('face_pull', sr(2, 10), 60, { ss: 'ua3', note: MINI }),
+  ],
+});
+
+// Upper A as it was in layouts v1 and v2 — kept exactly, because logged days
+// index their sets by position (s{section}i{item}).
+const upperAV1 = () => ({
   title: 'Push + Mini Pull', tag: 'strength', items: [
     it('chest_press', sr(3, 10), 0, { ss: 'ua1', note: `${R810}. Until it is completely pain-free, keep 3×8–10; after that 2×6–8 at 2:00 rest.` }),
     it('lat_pulldown', sr(2, 10), 120, { ss: 'ua1', note: MINI }),
@@ -212,7 +228,7 @@ function buildWeekV1(week) {
   const testWeek = week === 4 || week === 8 || week === 12;
   const upperTail = (arms) => {
     const out = [warmup(), rehab()];
-    out.push(arms === 'push' ? upperA() : upperB());
+    out.push(arms === 'push' ? upperAV1() : upperB());
     out.push(arms === 'push' ? armsPush() : armsPull());
     out.push(coreFor(week));
     return out;
@@ -287,10 +303,13 @@ const thursdayArms = () => ({
 
 export const VB_FROM_WEEK = 3;
 
-function buildWeekV2(week) {
+const buildWeekV3 = (week) => buildWeekV2(week, upperA);
+
+// v2 and v3 differ only in Upper A (see upperA / upperAV1).
+function buildWeekV2(week, ua = upperAV1) {
   const testWeek = week === 4 || week === 8 || week === 12;
   const upper = (push) => [warmupShort(), rehabShort(),
-    push ? upperA() : upperB(), push ? armsPush() : armsPull()];
+    push ? ua() : upperB(), push ? armsPush() : armsPull()];
   const vb = week >= VB_FROM_WEEK;
   return [
     { d: 1, title: 'Upper A — Push + Mini Pull', kind: 'upper', sections: upper(true) },
@@ -315,11 +334,12 @@ export default {
   weeks: 12,
   phases: PHASES,
   badges: BADGES,
-  buildWeek: buildWeekV2,
-  // v2 changed what sits inside the sessions. Days logged before the change
-  // keep the v1 layout (their records carry lv: 1), so nothing you logged moves.
-  layoutVersion: 2,
-  legacyBuilds: { 1: buildWeekV1 },
+  buildWeek: buildWeekV3,
+  // v2 changed what sits inside the sessions; v3 reordered Upper A and dropped
+  // its cable lateral raise. Days logged before a change keep the layout they
+  // were logged on (their records carry lv), so nothing you logged moves.
+  layoutVersion: 3,
+  legacyBuilds: { 1: buildWeekV1, 2: (week) => buildWeekV2(week, upperAV1) },
   // Saudi week: Day 1 is Saturday.
   defaultDayMap: { 1: 6, 2: 0, 3: 1, 4: 2, 5: 3, 6: 4, 7: 5 },
   daySlots: [

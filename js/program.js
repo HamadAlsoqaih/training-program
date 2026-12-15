@@ -8,7 +8,7 @@
 // Re-exports the shared exercise catalog and scheme helpers so views only ever
 // import from one place.
 // ============================================================================
-import { PROGRAM_LIST, PROGRAMS, DEFAULT_PROGRAM } from './registry.js';
+import { PROGRAM_LIST, PROGRAMS, DEFAULT_PROGRAM, VISIBLE_PROGRAMS, isHidden } from './registry.js';
 import p15 from './programs/p15.js';
 
 export {
@@ -20,7 +20,7 @@ import { schemeSets, deloadSections } from './schemes.js';
 import { deloadIdParts, deloadBlock, isDeloadSlot } from './deload.js';
 import { prog } from './state.js';
 
-export { PROGRAM_LIST, PROGRAMS, DEFAULT_PROGRAM };
+export { PROGRAM_LIST, PROGRAMS, DEFAULT_PROGRAM, VISIBLE_PROGRAMS, isHidden };
 
 export const getProgram = (pid) => PROGRAMS[pid] || p15;
 export const totalWeeks = (pid) => getProgram(pid).weeks;
@@ -29,7 +29,7 @@ export const phaseOf = (pid, week) =>
   getProgram(pid).phases.find((p) => week >= p.weeks[0] && week <= p.weeks[1]);
 
 // --- layout versions ---------------------------------------------------------
-// A program can change what sits inside its sessions (Re:Zero did, at v2).
+// A program can change what sits inside its sessions (Re:Zero did, at v2 and v3).
 // Days logged before that carry `lv` on their record and keep being built from
 // the old layout, so every logged set stays on the exercise it was logged on.
 // lv 0 (or none) means "the current layout".

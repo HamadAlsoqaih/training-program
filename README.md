@@ -13,10 +13,14 @@ offline at the gym.
 
 | Program | Length | What it is |
 |---|---|---|
-| **15-Week Program** | 15 weeks · 4 phases | Volleyball strength, plyometrics & shoulder rehab |
-| **12-Week Vert Code** | 12 weeks · 4 phases | another program on the same weekly template |
-| **12-Week+** | 12 weeks · 4 phases | Plyo + strength day + push/pull twice a week + shoulder rehab |
+| **15-Week Program** (hidden) | 15 weeks · 4 phases | Volleyball strength, plyometrics & shoulder rehab |
+| **12-Week Vert Code** (hidden) | 12 weeks · 4 phases | another program on the same weekly template |
+| **12-Week+** (hidden) | 12 weeks · 4 phases | Plyo + strength day + push/pull twice a week + shoulder rehab |
 | **Re:Zero** | 12 weeks · 3 phases | 4-day upper/lower · push/pull + shoulder rehab · lower body tolerance → power · optional volleyball day from Week 3 |
+
+Only **Re:Zero** is offered in the app (and is the default). The other three are
+hidden, not removed: they stay registered (`PROGRAM_LIST`) so any data logged on
+them still loads; `VISIBLE_PROGRAMS` in `js/registry.js` is what the pickers show.
 
 Each program brings its own weekday layout (12-Week+ runs Friday → Thursday) and
 keeps its own schedule and progress; the Today tab follows whichever

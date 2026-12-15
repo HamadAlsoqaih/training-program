@@ -4,6 +4,27 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## v21 — Numbers you can trust, and the volleyball day as a rest day
+
+- **“✓ all” keeps the weights:** each set saves the weight its box shows (a
+  blank box saves 0). Sets already logged or skipped are left exactly as they
+  were (they used to get a new time stamp, and a skipped set was ticked too).
+- **Reps you don't type count as the top of the range** (8–10 → 10) in volume,
+  the program report and the deload signal.
+- **After a deload** the boxes pick up from your last working session; the
+  deload's weight shows underneath as a small reference.
+- **“Load is falling”** compares the same session only (Upper A with Upper A).
+- **Looking back at a past day**, “last time” and the add-weight hint only use
+  sessions from before that day.
+- **Finish-screen PRs** count ticked sets only, and never on a deload day.
+- **Volleyball day:** “😴 Make it a rest day” at the bottom of the day (with the
+  deload option) replaces “Rest instead”. It counts as done; “↺ Make it a
+  training day again” undoes it. On a later rest day that week (today or
+  ahead, nothing logged), “🏐 Do Volleyball here” swaps the two days for that
+  week only. Days you already rested the old way keep working.
+
+---
+
 ## v20 — Logging fixes
 
 - **Previous weight per set:** only a set that existed last time shows (and

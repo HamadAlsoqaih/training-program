@@ -7,7 +7,7 @@
 // ============================================================================
 import { getProgram, getDay, totalDays, totalWeeks, EX } from './program.js';
 import * as store from './state.js';
-import { historyIndex, historyGroups, dayProgress, weekProgress, bestWeight } from './completion.js';
+import { historyIndex, historyGroups, dayProgress, weekProgress, bestWeight, setVolume } from './completion.js';
 import { bestBox, boxDir } from './fields.js';
 import { indexToId, dateForIndex, dateForId, toISO, deloadBlocks } from './schedule.js';
 import { jumpVolumeByWeek, jumpContactsForDay, isJump } from './analytics.js';
@@ -65,7 +65,7 @@ export function buildProgramReport(pid) {
       for (const st of r.sets) {
         if (!st.done) continue;
         sets++;
-        if (st.weight != null && st.reps != null) vol += +st.weight * +st.reps;
+        vol += setVolume(st, r.defReps);
         if (st.weight != null) { if (first === null) first = +st.weight; lastW = +st.weight; }
       }
     }
@@ -102,7 +102,7 @@ export function buildProgramReport(pid) {
       for (const st of r.sets) {
         if (!st.done) continue;
         weekly[w].setsDone++;
-        if (st.weight != null && st.reps != null) weekly[w].volumeKg += +st.weight * +st.reps;
+        weekly[w].volumeKg += setVolume(st, r.defReps);
       }
     }
   }

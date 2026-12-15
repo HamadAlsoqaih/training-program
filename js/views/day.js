@@ -17,12 +17,13 @@ import {
 import * as store from '../state.js';
 import {
   plannedDay, requiredEntries, exerciseDone, exerciseSetsDone, exerciseSetsSkipped, dayProgress,
-  firstOpenIndex, lastSessionFor, overloadHint, historyFor, bestWeight, dayTime,
+  firstOpenIndex, lastSessionFor, lastWorkingSessionFor, overloadHint, historyFor, bestWeight, dayTime,
   toggleSet, setLog, markDay, setNote, completeSection, setExerciseField,
   toggleSkipExercise, toggleSkipSet, deleteSet, addSet, moveExercise, moveSection,
   hasCustomPlan, resetDayPlan, setExerciseOrder,
   insertDeload, removeDeload, deloadPlanFor, isEasyDay, removeExercise, restoreExercise, saveDayFields,
   deloadHasWork, namesFor, nameKey, rememberMode, NAMED,
+  setRestInstead, optionalDayToMoveHere, moveOptionalHere,
 } from '../completion.js';
 import {
   fieldsFor, hasInputs, dayFields, saveFieldsEverywhere, toLatin, parseNum, BOX_STEP, bestBox, boxBetter, boxDir,
@@ -180,19 +181,11 @@ export function renderDay(pid, dayId, rerender) {
   // ---- optional days: do it, or take it as a rest day ----------------------
   if (day.optional && prog.status !== 'skipped') {
     const rested = prog.status === 'done' && rec.rested;
+    // the switch itself sits at the bottom of the day, with the deload option
     container.append(h('div', { class: 'banner' },
-      h('div', { style: 'font-weight:700;margin-bottom:4px' }, rested ? '😴 Rested instead' : 'Optional session'),
-      rested ? 'Counted as a rest day. Changed your mind? Undo and train it.'
-        : 'Only if you have the time and the shoulder feels good. Not today? Take it as a rest day.',
-      prog.status === 'done' && !rested ? null : h('div', { style: 'margin-top:8px' },
-        h('button', {
-          class: 'btn sm',
-          onclick: () => {
-            if (rested) markDay(pid, dayId, null, { fields: { rested: false } });
-            else markDay(pid, dayId, 'done', { fields: { rested: true } });
-            rerender({ keepScroll: true });
-          },
-        }, rested ? '↺ Undo — train it' : '😴 Rest instead'))));
+      h('div', { style: 'font-weight:700;margin-bottom:4px' }, rested ? '😴 Made a rest day' : 'Optional session'),
+      rested ? 'Counted as a rest day. You can still do the session on a later rest day this week, or undo it at the bottom.'
+        : 'Only if you have the time and the shoulder feels good. Not today? “Make it a rest day” at the bottom.'));
     if (rested) {
       container.append(footerButtons(pid, dayId, rec, prog, rerender));
       return container;
@@ -288,7 +281,12 @@ export function renderDay(pid, dayId, rerender) {
         class: 'secall',
         onclick: () => {
           unlockAudio();
-          const just = completeSection(pid, dayId, entries, { includeOpt: allOpt });
+          // flush anything typed but not saved, then save what each box shows
+          for (const e of entries) for (const el of ctx.inputs.get(e.key)?.weight || []) {
+            if (el?._dirty && el.isConnected) el.dispatchEvent(new Event('change'));
+          }
+          const just = completeSection(pid, dayId, entries,
+            { includeOpt: allOpt, weights: weightsForTickAll(ctx, entries) });
           if (just) onDayCompleted(pid, dayId, rerender);
           else { toast(`${sec.title} ✓`); rerender({ keepScroll: true }); }
         },
@@ -476,6 +474,57 @@ function refreshSectionHeads(ctx) {
 
 const ARM_CHOICE = NAMED;
 
+// --- what a card pre-fills ------------------------------------------------------
+// "Last time" is the last WORKING session: after a deload you pick up from
+// before it, with the deload's numbers shown as a small reference. On a deload
+// day the 60% is worked out from that same working session.
+function lastFor(ctx, entry) {
+  const { pid, dayId, dayCtx } = ctx;
+  const exId = entry.item.ex;
+  const mode = EX[exId].band ? entry.mode : undefined;
+  const nm = ARM_CHOICE.has(exId) ? (store.day(dayId, pid)?.ex?.[entry.key]?.alt || '') : undefined;
+  const any = lastSessionFor(exId, dayCtx, mode, nm);
+  const last = lastWorkingSessionFor(exId, dayCtx, mode, nm) || any;
+  return { last, deloadRef: any && any.deload && any !== last ? any : null, nm };
+}
+// The add-weight hint — never in warm-up or rehab, on a deload or easy day.
+function bumpFor(ctx, entry, f, nm) {
+  const { pid, dayId, dayCtx } = ctx;
+  const secTag = plannedDay(pid, dayId)?.sections.find((x) => x.si === entry.si)?.sec.tag;
+  const bump = f.weight && !entry.skipped && !dayCtx.deload && !isEasyDay(pid, dayId)
+    && secTag !== 'warmup' && secTag !== 'rehab'
+    ? overloadHint(entry.item.ex, dayCtx, EX[entry.item.ex].band ? entry.mode : undefined, nm) : null;
+  if (bump) bump.next = Math.round((bump.lastWeight + BUMP_KG) * 10) / 10;
+  return bump;
+}
+// The weight a set's box starts with. Only a set that existed last time has one.
+function suggestedWeight(ctx, entry, i, last, bump) {
+  const prevSet = last?.sets?.find((s2) => s2.i === i) ?? null;
+  const isWU = entry.sch.t === 'wuws' && i < entry.wu;
+  if (ctx.dayCtx.deload) return deloadWeight(prevSet?.weight ?? null);
+  return bump && !isWU && prevSet ? bump.next : (prevSet?.weight ?? null);
+}
+// "✓ all": the weight each unticked set would save — what its box shows (or
+// would show), 0 for a blank box. Only for cards that have a weight field.
+function weightsForTickAll(ctx, entries) {
+  const out = {};
+  for (const e of entries) {
+    const f = fieldsFor(ctx.pid, ctx.dayId, e);
+    if (!f.weight) continue;
+    const boxes = ctx.inputs.get(e.key)?.weight || [];
+    const { last, nm } = lastFor(ctx, e);
+    const bump = bumpFor(ctx, e, f, nm);
+    const sets = store.day(ctx.dayId, ctx.pid)?.ex?.[e.key]?.sets || [];
+    out[e.key] = Array.from({ length: e.sets }, (_, i) => {
+      if (sets[i]?.weight != null && sets[i].weight !== '') return +sets[i].weight;
+      const box = boxes[i];
+      if (box?.isConnected) { const v = valOf(box); return v ?? 0; }
+      return suggestedWeight(ctx, e, i, last, bump) ?? 0;
+    });
+  }
+  return out;
+}
+
 // --- shosho-style flow ---------------------------------------------------------
 // One card is open: the one holding your next set (both cards of a superset).
 // The rest are one-line rows. Tapping a row opens it; that choice lasts until
@@ -579,8 +628,7 @@ function exerciseCard(ctx, entry, pos, count) {
   const name = ex.band ? displayName(item.ex, mode) : ex.name;
   const open = isOpen(ctx, entry);
   // an "exercise of choice" reads the history of the name typed on it
-  const nm = isArmChoice ? alt : undefined;
-  const last = inputs ? lastSessionFor(item.ex, dayCtx, ex.band ? mode : undefined, nm) : null;
+  const { last, deloadRef, nm } = inputs ? lastFor(ctx, entry) : { last: null, deloadRef: null, nm: undefined };
   const doneN = exerciseSetsDone(pid, dayId, entry);
   const setRec = exRec?.sets || [];
 
@@ -714,11 +762,7 @@ function exerciseCard(ctx, entry, pos, count) {
   // --- overload: every working set clean last time → today starts heavier ---
   // The new weight is already in the boxes; you can still type over it.
   // never in warm-up or rehab: those stay light on purpose
-  const secTag = plannedDay(pid, dayId)?.sections.find((x) => x.si === entry.si)?.sec.tag;
-  const bump = f.weight && !entry.skipped && !dayCtx.deload && !isEasyDay(pid, dayId)
-    && secTag !== 'warmup' && secTag !== 'rehab'
-    ? overloadHint(item.ex, dayCtx, ex.band ? mode : undefined, nm) : null;
-  if (bump) bump.next = Math.round((bump.lastWeight + BUMP_KG) * 10) / 10;
+  const bump = bumpFor(ctx, entry, f, nm);
   if (bump && !done && doneN === 0) {
     card.append(h('div', { class: 'hint' },
       `Ready to add weight: every set clean at ${bump.lastWeight} kg last time → today starts at ${bump.next} kg`));
@@ -728,7 +772,7 @@ function exerciseCard(ctx, entry, pos, count) {
   const editing = editingSets.has(cardKey(ctx, key));
   const setsWrap = h('div', { class: `sets${inputs ? '' : ' ticks'}` });
   for (let i = 0; i < entry.sets; i++) {
-    setsWrap.append(setRow(ctx, entry, i, last, f, bump, editing));
+    setsWrap.append(setRow(ctx, entry, i, last, f, bump, editing, deloadRef));
   }
   card.append(setsWrap);
 
@@ -958,7 +1002,7 @@ function numBox({ value, placeholder, decimal, onSave }) {
 const valOf = (el) => { if (!el) return undefined; const v = parseNum(el.value); return v == null || Number.isNaN(v) ? null : v; };
 
 // One set row: [tick] then the card's fields (kg, reps, box) + last-session line
-function setRow(ctx, entry, i, last, f, bump, editing) {
+function setRow(ctx, entry, i, last, f, bump, editing, deloadRef) {
   const { pid, dayId, rerender } = ctx;
   const { key, sch, item } = entry;
   const ex = EX[item.ex];
@@ -1074,8 +1118,7 @@ function setRow(ctx, entry, i, last, f, bump, editing) {
   if (f.weight) {
     // On a deload day the prescription is "about 60% of last time" — prefill that
     // rather than last week's working weight, so going light is the default.
-    const suggested = ctx.dayCtx.deload ? deloadWeight(prevSet?.weight ?? null)
-      : (bump && !isWU && prevSet ? bump.next : (prevSet?.weight ?? null));
+    const suggested = suggestedWeight(ctx, entry, i, last, bump);
     wIn = numBox({ value: st?.weight ?? suggested, placeholder: ctx.dayCtx.deload ? 'kg (light)' : 'kg', decimal: true,
       onSave: () => { saveLog(); carryDown('weight', wIn); } });
     boxesOf('weight')[i] = wIn;
@@ -1112,9 +1155,17 @@ function setRow(ctx, entry, i, last, f, bump, editing) {
     if (prevSet.box != null) bits.push(`box ${prevSet.box} cm`);
     const from = last.pid !== pid ? ` · ${shortProgramName(last.pid)}` : '';
     return h('div', { class: 'setwrap' }, row,
-      h('div', { class: 'lastline' }, `↺ last: ${bits.join(' ')}${from}`));
+      h('div', { class: 'lastline' }, `↺ last: ${bits.join(' ')}${from}`), deloadLine(deloadRef, i));
   }
-  return row;
+  const dl = deloadLine(deloadRef, i);
+  return dl ? h('div', { class: 'setwrap' }, row, dl) : row;
+}
+
+// The deload you did since, for reference only (it never sets the weight).
+function deloadLine(ref, i) {
+  const x = ref?.sets?.find((s2) => s2.i === i);
+  if (!x || x.weight == null) return null;
+  return h('div', { class: 'lastline faint' }, `deload: ${x.weight} kg`);
 }
 
 // ---------------------------------------------------------------------------
@@ -1329,7 +1380,9 @@ function onDayCompleted(pid, dayId, rerender) {
       const prevB = bestBox(historyFor(e.item.ex).filter((hh) => !(!hh.run && hh.pid === pid && hh.dayId === dayId)), dir);
       if (prevB === null || boxBetter(todayB, prevB, dir)) prs.push({ name: `${EX[e.item.ex].name} (box)`, weight: todayB, prev: prevB, unit: 'cm' });
     }
-    const todayW = Math.max(...(exRec.sets || []).map((x) => (x?.weight != null ? +x.weight : -Infinity)));
+    // weight PRs: ticked sets only, and never on a deload day (light by design)
+    if (getDay(pid, dayId)?.light) continue;
+    const todayW = Math.max(...(exRec.sets || []).map((x) => (x?.done && x.weight != null && x.weight !== '' ? +x.weight : -Infinity)));
     if (!isFinite(todayW)) continue;
     const prevBest = bestWeight(historyFor(e.item.ex, nm)
       .filter((hh) => !(!hh.run && hh.pid === pid && hh.dayId === dayId)));
@@ -1394,11 +1447,18 @@ function stepDay(pid, dayId, dir) {
 export const deloadWeight = (w) => (w == null ? null : Math.max(2.5, Math.round((w * 0.6) / 2.5) * 2.5));
 
 function footerButtons(pid, dayId, rec, prog, rerender) {
-  const wrap = h('div', { style: 'display:flex;gap:8px;margin-top:16px;flex-wrap:wrap' });
+  const wrap = h('div', { class: 'dayfoot', style: 'display:flex;gap:8px;margin-top:16px;flex-wrap:wrap' });
   wrap.append(h('button', { class: 'btn sm grow', onclick: () => noteSheet(pid, dayId, rerender) },
     rec.note ? '✍️ Edit note' : '✍️ Add note'));
+  const dayNow = getDay(pid, dayId);
+  const rested = !!dayNow?.optional && prog.status === 'done' && !!rec.rested;
   if (prog.status === 'done' && prog.rest) {
     // counted automatically; reopening it would change nothing
+  } else if (rested) {
+    wrap.append(h('button', {
+      class: 'btn sm grow',
+      onclick: () => { setRestInstead(pid, dayId, false); toast('Back to a training day'); rerender(); },
+    }, '↺ Make it a training day again'));
   } else if (prog.status === 'done') {
     wrap.append(h('button', { class: 'btn sm grow', onclick: () => { markDay(pid, dayId, null); rerender(); } }, '↺ Reopen day'));
   } else if (prog.status === 'skipped') {
@@ -1409,6 +1469,27 @@ function footerButtons(pid, dayId, rec, prog, rerender) {
       onclick: () => { markDay(pid, dayId, 'done'); onDayCompleted(pid, dayId, rerender); },
     }, '✓ Mark day done'));
     wrap.append(h('button', { class: 'btn sm grow', onclick: () => skipSheet(pid, dayId, rerender) }, '⤼ Skip day'));
+    if (dayNow?.optional) {
+      wrap.append(h('button', {
+        class: 'btn sm grow',
+        onclick: () => { setRestInstead(pid, dayId, true); toast('Made a rest day — counted as done'); rerender(); },
+      }, '😴 Make it a rest day'));
+    }
+  }
+  // a later rest day this week can take the optional session you rested
+  const movable = optionalDayToMoveHere(pid, dayId);
+  if (movable) {
+    const title = (getDay(pid, movable)?.title?.split(' → ')[0] || 'the session').replace(' (optional)', '');
+    wrap.append(h('button', {
+      class: 'btn sm grow',
+      onclick: () => {
+        if (!confirm(`Do ${title} on this day instead of resting? The two days swap, for this week only.`)) return;
+        const id = moveOptionalHere(pid, dayId);
+        toast(`${title} moved here`);
+        location.hash = `#/day/${pid}/${id}`;
+        rerender();
+      },
+    }, `🏐 Do ${title} here`));
   }
   const dl = deloadIdParts(dayId);
   const blk = dl ? deloadBlock(dl.block, pid) : null;

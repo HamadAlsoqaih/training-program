@@ -719,3 +719,6 @@ html.sorting-now, html.sorting-now * { -webkit-user-select: none !important; use
 /* "exercise of choice": names typed before, tap to reuse */
 .namechips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .namechips .chip { min-height: 30px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+
+/* day footer: at most three buttons a row, so labels never squeeze */
+.dayfoot > .btn { flex: 1 1 calc(33% - 8px); min-width: 0; }

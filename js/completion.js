@@ -17,7 +17,7 @@ import * as store from './state.js';
 import {
   indexToId, idToIndex, dateForIndex, todayId, todaySlot, timeForDayId,
   isDeloadId, deloadIdParts, deloadDayId, deloadBlocks, realToday, toISO, mapForWeek, calIndexOf,
-  weekIdsInOrder, dateForId, saveWeekArrangement, isDayPast,
+  weekIdsInOrder, dateForId, saveWeekArrangement, isDayPast, calIndexOfDayId,
 } from './schedule.js';
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -268,13 +268,19 @@ export const dayTime = (pid, dayId) => timeForDayId(pid, dayId);
 // the day you are currently looking at. Progression follows the exercise, not
 // the program, and a mis-anchored program can never hide your history.
 //   ctx: { pid, dayId } of the day being viewed, or a legacy timestamp number.
+// Looking at a day that has already passed, only sessions scheduled BEFORE it
+// count — a later session is not "last time" for that day.
+const cutoffFor = (cur) => (cur && isDayPast(cur.pid, cur.dayId) ? timeForDayId(cur.pid, cur.dayId) : null);
+
 export function lastSessionFor(exId, ctx, mode, name) {
   const list = historyFor(exId, name);
   const cur = typeof ctx === 'object' && ctx ? ctx : null;
   const beforeT = typeof ctx === 'number' ? ctx : null;
+  const cut = cutoffFor(cur);
   for (let i = list.length - 1; i >= 0; i--) {
     const r = list[i];
     if (cur && !r.run && r.pid === cur.pid && r.dayId === cur.dayId) continue;   // this day
+    if (cut != null && r.t >= cut) continue;
     if (beforeT != null && r.at >= beforeT) continue;
     if (mode && r.mode !== mode) continue;
     return r;
@@ -286,14 +292,42 @@ export function lastSessionFor(exId, ctx, mode, name) {
 export function lastWorkingSessionFor(exId, ctx, mode, name) {
   const list = historyFor(exId, name);
   const cur = typeof ctx === 'object' && ctx ? ctx : null;
+  const cut = cutoffFor(cur);
   for (let i = list.length - 1; i >= 0; i--) {
     const r = list[i];
     if (r.deload) continue;
+    if (cut != null && r.t >= cut) continue;
     if (cur && !r.run && r.pid === cur.pid && r.dayId === cur.dayId) continue;
     if (mode && r.mode !== mode) continue;
     return r;
   }
   return null;
+}
+
+// Reps of a logged set. A set ticked without typing reps did the prescribed
+// number — the top of its range (8–10 → 10), which is what the program stores.
+export const repsOf = (set, defReps) => {
+  if (set?.reps != null && set.reps !== '') return +set.reps;
+  return set?.done && defReps != null ? +defReps : null;
+};
+// weight × reps of one logged set (0 when either is missing)
+export const setVolume = (set, defReps) => {
+  const r = repsOf(set, defReps);
+  return set?.done && set.weight != null && set.weight !== '' && r != null ? +set.weight * r : 0;
+};
+
+// Volume load of each day of this run, keyed by day id (deload days excluded).
+export function dayLoads(pid) {
+  const out = new Map();
+  for (const list of historyIndex().values()) {
+    for (const r of list) {
+      if (r.pid !== pid || r.run || r.deload) continue;
+      let v = 0;
+      for (const st of r.sets) v += setVolume(st, r.defReps);
+      if (v) out.set(r.dayId, (out.get(r.dayId) || 0) + v);
+    }
+  }
+  return out;
 }
 
 export function bestWeight(list) {
@@ -495,7 +529,9 @@ export function setLog(pid, dayId, entry, setIdx, patch) {
 }
 
 // includeOpt: tick optional exercises too (a section that is ALL optional)
-export function completeSection(pid, dayId, entries, { includeOpt = false } = {}) {
+// weights: { [entryKey]: [kg per set] } — saved on any set that has none yet,
+// so "✓ all" keeps the weight each box was showing.
+export function completeSection(pid, dayId, entries, { includeOpt = false, weights = null } = {}) {
   let just = false;
   store.update((s) => {
     const d = dayRec(s, pid, dayId);
@@ -504,7 +540,14 @@ export function completeSection(pid, dayId, entries, { includeOpt = false } = {}
       if ((e.item.opt && !includeOpt) || e.skipped) continue;
       const ex = exRec(d, e.key);
       pinMode(ex, e);
-      for (let i = 0; i < e.sets; i++) ex.sets[i] = { ...(ex.sets[i] || {}), done: true, loggedAt: Date.now() };
+      const w = weights?.[e.key];
+      for (let i = 0; i < e.sets; i++) {
+        const cur = ex.sets[i] || {};
+        if (cur.done || cur.skipped) continue;  // logged or skipped: leave it exactly as it is
+        const set = { ...cur, done: true, loggedAt: Date.now() };
+        if (w && w[i] != null && (cur.weight == null || cur.weight === '')) set.weight = w[i];
+        ex.sets[i] = set;
+      }
     }
     d.lastLoggedAt = Date.now();
     just = maybeCompleteDay(s, pid, dayId);
@@ -1081,4 +1124,48 @@ export function seedLastModes() {
 
 export function rememberMode(exId, mode) {
   store.update((s) => { (s.settings.lastMode || (s.settings.lastMode = {}))[exId] = mode; });
+}
+
+// --- optional days (the volleyball day) ---------------------------------------
+// "Make it a rest day": the day counts as done, as a rest day. Undo puts it back.
+export function setRestInstead(pid, dayId, on) {
+  if (on) markDay(pid, dayId, 'done', { fields: { rested: true } });
+  else markDay(pid, dayId, null, { fields: { rested: false } });
+}
+export const isRestedInstead = (pid, dayId) => {
+  const rec = store.day(dayId, pid);
+  return !!rec?.rested && rec.status === 'done';
+};
+
+// If you made this week's optional day a rest day, a LATER rest day of the same
+// week (today or still ahead, nothing else on it) can take the session instead.
+// Returns the optional day's id, or null. Program weeks only (not a deload or
+// repeat block, which have a fixed order).
+export function optionalDayToMoveHere(pid, dayId) {
+  const m = /^w(\d+)d([1-7])$/.exec(dayId || '');
+  if (!m) return null;
+  const rec = store.day(dayId, pid);
+  if (getDay(pid, dayId, layoutOfRecord(pid, rec))?.kind !== 'off' || isDayPast(pid, dayId)) return null;
+  if (Object.values(rec?.ex || {}).some((x) => (x.sets || []).some((v) => v?.done))) return null;
+  const week = +m[1];
+  const here = calIndexOfDayId(pid, dayId);
+  for (const id of weekIdsInOrder(week, pid)) {
+    if (id === dayId || !getDay(pid, id)?.optional || !isRestedInstead(pid, id)) continue;
+    if (calIndexOfDayId(pid, id) < here) return id;
+  }
+  return null;
+}
+
+// Swap the two days for that week only: the optional session lands on this
+// date, the rest day on the date it left (already passed, so it counts done).
+export function moveOptionalHere(pid, dayId) {
+  const opt = optionalDayToMoveHere(pid, dayId);
+  if (!opt) return null;
+  const week = +/^w(\d+)/.exec(dayId)[1];
+  const a = +/d([1-7])$/.exec(opt)[1], b = +/d([1-7])$/.exec(dayId)[1];
+  const map = { ...mapForWeek(week, pid) };
+  [map[a], map[b]] = [map[b], map[a]];
+  saveWeekArrangement(pid, week, map, 'week');
+  setRestInstead(pid, opt, false);
+  return opt;
 }

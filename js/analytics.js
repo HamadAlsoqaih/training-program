@@ -11,8 +11,8 @@
 // memoises its own result on the same revision counter.
 // ============================================================================
 import { EX } from './exercises.js';
-import { historyIndex } from './completion.js';
-import { getProgram } from './program.js';
+import { historyIndex, dayLoads } from './completion.js';
+import { getProgram, getDay } from './program.js';
 import { currentWeek, deloadBlocks, timeForDayId } from './schedule.js';
 import * as store from './state.js';
 
@@ -155,29 +155,28 @@ export function jumpContactsForDay(pid, dayId) {
 export const DELOAD_MIN_WEEKS = 4;
 export const DELOAD_MAX_WEEKS = 6;
 
-// Total weight × reps of the completed sets on one day.
-function sessionLoad(pid, dayId) {
-  const rec = store.prog(pid).days[dayId];
-  if (!rec || rec.auto || !rec.ex) return 0;
-  let v = 0;
-  for (const ex of Object.values(rec.ex)) {
-    for (const set of ex.sets || []) {
-      if (set?.done && set.weight != null && set.reps != null) v += +set.weight * +set.reps;
-    }
-  }
-  return v;
+// Two consecutive falls in volume-load across the last three times you did
+// the SAME session (Upper A against Upper A, never against Lower B) — the
+// classic "back off" signal. A ticked set with no reps typed counts the top
+// of its range. Prep and deload days are left out (light on purpose).
+function sessionType(pid, id) {
+  const day = getDay(pid, id);
+  return day ? day.title.replace(/^Repeat — /, '') : null;
 }
-
-// Two consecutive falls in session volume-load across the last three sessions
-// you actually loaded — the classic "back off" signal.
-function loadIsFalling(pid) {
-  const days = store.prog(pid).days;
-  const loads = Object.keys(days)
-    .map((id) => ({ id, t: timeForDayId(pid, id), v: sessionLoad(pid, id) }))
-    .filter((x) => x.v > 0)
-    .sort((a, b) => a.t - b.t)
-    .slice(-3);
-  return loads.length === 3 && loads[2].v < loads[1].v && loads[1].v < loads[0].v;
+export function loadIsFalling(pid) {
+  const byType = new Map();
+  for (const [id, v] of dayLoads(pid)) {
+    if (/^e\d/.test(id)) continue;
+    const type = sessionType(pid, id);
+    if (!type) continue;
+    const list = byType.get(type) || byType.set(type, []).get(type);
+    list.push({ t: timeForDayId(pid, id), v });
+  }
+  for (const list of byType.values()) {
+    const l = list.sort((a, b) => a.t - b.t).slice(-3);
+    if (l.length === 3 && l[2].v < l[1].v && l[1].v < l[0].v) return true;
+  }
+  return false;
 }
 
 // The week training resumed after the most recent deload of any kind.

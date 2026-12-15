@@ -47,9 +47,10 @@ export function openSheet(...children) {
 export function closeSheet() { root().replaceChildren(); }
 
 // --- exercise history --------------------------------------------------------
-export function historySheet(exId, mode) {
+// name: an "exercise of choice" shows only the sessions under that name
+export function historySheet(exId, mode, name) {
   const ex = EX[exId];
-  const all = historyFor(exId);
+  const all = historyFor(exId, name);
   const list = mode && ex.band ? all.filter((r) => r.mode === mode) : all;
   const best = bestWeight(list);
 
@@ -101,7 +102,7 @@ export function historySheet(exId, mode) {
   openSheet(
     h('div', { class: 'row', style: 'margin-bottom:10px' },
       h('div', { class: 'grow' },
-        h('div', { class: 'h2' }, ex.band ? displayName(exId, mode) : ex.name),
+        h('div', { class: 'h2' }, ex.band ? displayName(exId, mode) : name ? `${ex.name} — ${name.trim()}` : ex.name),
         best != null ? h('div', { class: 'small dim' }, 'Best working weight: ', h('b', {}, `${best} kg`)) : null,
         bestB != null ? h('div', { class: 'small dim' }, `Best box (${dir === 'down' ? 'lower' : 'higher'} is better): `, h('b', {}, `${bestB} cm`)) : null,
       ),

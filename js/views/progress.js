@@ -7,7 +7,7 @@ import {
   EX, getDay, getProgram, totalDays, totalWeeks, dayExercises,
 } from '../program.js';
 import * as store from '../state.js';
-import { dayProgress, weekProgress, historyFor, plannedDay } from '../completion.js';
+import { dayProgress, weekProgress, historyFor, plannedDay, NAMED, namesFor } from '../completion.js';
 import { todayIndex, elapsedIndex, indexToId, dateForId, fmtDate, weekdayName, currentWeek, weekdayOfPos, WEEKDAY_NAMES, prepWeeks, prepWeekIds, todayId } from '../schedule.js';
 import { fmtMs } from '../timers.js';
 import { boxDir } from '../fields.js';
@@ -396,14 +396,20 @@ let liftSel = 'leg_press';
 const BOXED = () => Object.keys(EX).filter((id) => boxDir(id) && historyFor(id).some((e) => e.sets.some((x) => x.box != null && x.done)));
 
 function liftCard(pid) {
-  const withData = LIFTS.filter((id) => historyFor(id).some((e) => e.sets.some((x) => x.weight != null)));
+  // an "exercise of choice" gets one line per name typed on it (value "id|name")
+  const hasW = (l) => l.some((e) => e.sets.some((x) => x.weight != null));
+  const withData = LIFTS.flatMap((id) => (NAMED.has(id)
+    ? [...namesFor(id), ''].filter((n) => hasW(historyFor(id, n))).map((n) => `${id}|${n}`)
+    : hasW(historyFor(id)) ? [id] : []));
   const boxed = BOXED().map((id) => `box:${id}`);
   const options = withData.length || boxed.length ? [...withData, ...boxed] : LIFTS;
   if (!options.includes(liftSel)) liftSel = options[0];
 
   const sel = h('select', { class: 'sel', style: 'height:40px;font-size:14px' },
     ...options.map((id) => h('option', { value: id, selected: id === liftSel },
-      id.startsWith('box:') ? `${EX[id.slice(4)].name} — box (cm)` : EX[id].name)));
+      id.startsWith('box:') ? `${EX[id.slice(4)].name} — box (cm)`
+        : id.includes('|') ? `${EX[id.split('|')[0]].name}${id.split('|')[1] ? ` — ${id.split('|')[1]}` : ''}`
+        : EX[id].name)));
   const chartBox = h('div', { class: 'chartwrap' });
   const draw = () => {
     if (liftSel.startsWith('box:')) {
@@ -418,7 +424,8 @@ function liftCard(pid) {
         : `<div class="chart-empty">Log box heights across 2+ sessions to see the trend (${dir === 'down' ? 'lower' : 'higher'} is better).</div>`;
       return;
     }
-    const pts = historyFor(liftSel).map((e) => {
+    const [lid, lname] = liftSel.includes('|') ? liftSel.split('|') : [liftSel, undefined];
+    const pts = historyFor(lid, lname).map((e) => {
       const ws = e.sets.filter((x) => x.weight != null).map((x) => +x.weight);
       return ws.length ? { x: e.t, y: Math.max(...ws), label: `${e.index == null ? '' : labelOf(e.pid, e.dayId) + ': '}${Math.max(...ws)} kg` } : null;
     }).filter(Boolean);
@@ -426,13 +433,14 @@ function liftCard(pid) {
       : '<div class="chart-empty">Log weights on this exercise across 2+ sessions to see the trend.</div>';
   };
   sel.addEventListener('change', () => { liftSel = sel.value; draw(); });
-  const histId = () => (liftSel.startsWith('box:') ? liftSel.slice(4) : liftSel);
+  const histId = () => (liftSel.startsWith('box:') ? liftSel.slice(4) : liftSel.split('|')[0]);
+  const histName = () => (liftSel.includes('|') ? liftSel.split('|')[1] : undefined);
   draw();
 
   return h('div', { class: 'card' },
     h('div', { class: 'row', style: 'margin-bottom:8px' },
       h('div', { class: 'h2 grow', style: 'font-size:14px' }, 'Lift progression — top set (kg)'),
-      h('button', { class: 'btn sm', onclick: () => historySheet(histId()) }, 'log')),
+      h('button', { class: 'btn sm', onclick: () => historySheet(histId(), undefined, histName()) }, 'log')),
     sel, h('div', { style: 'height:8px' }), chartBox,
   );
 }

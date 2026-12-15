@@ -4,6 +4,25 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## v20 — Logging fixes
+
+- **Previous weight per set:** only a set that existed last time shows (and
+  pre-fills) last time's weight. A set added since starts blank instead of
+  copying the last set.
+- **Weight carries down on iPhone:** a weight typed in a set and then ticked
+  straight away now copies down to the unticked sets below (Safari doesn't
+  blur the box when you tap a button, so it never saved before the tick).
+- **Band / Cable + weight** opens on the last pick for that exercise. Logged
+  days keep what they were logged as; a set logged now pins the mode on its day.
+  Existing phones take the last pick from history once.
+- **Exercise of choice (triceps / biceps):** tap a name you typed before, or type
+  a new one. History, last-time weights, the add-weight hint, PRs, the lift chart
+  and the program report are kept per name (case and spaces ignored). Old logs
+  stay under the name typed on them; unnamed ones stay under the plain exercise.
+- **No add-weight hint in warm-up or rehab.**
+
+---
+
 ## v19 — Only Re:Zero on offer, Upper A tidy-up
 
 - **Programs:** only Re:Zero shows on the Programs page, the start screen and

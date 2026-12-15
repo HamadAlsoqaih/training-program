@@ -7,7 +7,7 @@
 // ============================================================================
 import { getProgram, getDay, totalDays, totalWeeks, EX } from './program.js';
 import * as store from './state.js';
-import { historyIndex, dayProgress, weekProgress, bestWeight } from './completion.js';
+import { historyIndex, historyGroups, dayProgress, weekProgress, bestWeight } from './completion.js';
 import { bestBox, boxDir } from './fields.js';
 import { indexToId, dateForIndex, dateForId, toISO, deloadBlocks } from './schedule.js';
 import { jumpVolumeByWeek, jumpContactsForDay, isJump } from './analytics.js';
@@ -56,7 +56,8 @@ export function buildProgramReport(pid) {
   let setsDone = 0, volumeKg = 0, jumpContacts = 0;
   const exercises = [];
   const prs = [];
-  for (const [exId, all] of historyIndex()) {
+  // an "exercise of choice" is one entry per name typed on it
+  for (const { exId, name: nk, label, list: all } of historyGroups()) {
     const list = all.filter((r) => r.pid === pid && !r.run);   // this run only
     if (!list.length) continue;
     let sets = 0, vol = 0, first = null, lastW = null;
@@ -72,13 +73,13 @@ export function buildProgramReport(pid) {
     const bestRec = best == null ? null
       : list.find((r) => !r.deload && r.sets.some((st) => +st.weight === best));
     if (best != null) {
-      prs.push({ exercise: exId, name: EX[exId]?.name || exId, weightKg: best,
+      prs.push({ exercise: exId, name: label, variant: nk || undefined, weightKg: best,
         date: bestRec ? isoOrNull(dateForId(bestRec.dayId, pid)) : null });
     }
     setsDone += sets;
     volumeKg += vol;
     exercises.push({
-      id: exId, name: EX[exId]?.name || exId,
+      id: exId, name: label, variant: nk || undefined,
       sessions: list.length, setsDone: sets,
       volumeKg: round(vol), bestWeightKg: best,
       firstWeightKg: first, lastWeightKg: lastW,

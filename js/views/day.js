@@ -22,7 +22,7 @@ import {
   toggleSkipExercise, toggleSkipSet, deleteSet, addSet, moveExercise, moveSection,
   hasCustomPlan, resetDayPlan, setExerciseOrder,
   insertDeload, removeDeload, deloadPlanFor, isEasyDay, removeExercise, restoreExercise, saveDayFields,
-  deloadHasWork,
+  deloadHasWork, namesFor, nameKey, rememberMode, NAMED,
 } from '../completion.js';
 import {
   fieldsFor, hasInputs, dayFields, saveFieldsEverywhere, toLatin, parseNum, BOX_STEP, bestBox, boxBetter, boxDir,
@@ -474,7 +474,7 @@ function refreshSectionHeads(ctx) {
   }
 }
 
-const ARM_CHOICE = new Set(['triceps', 'biceps']);
+const ARM_CHOICE = NAMED;
 
 // --- shosho-style flow ---------------------------------------------------------
 // One card is open: the one holding your next set (both cards of a superset).
@@ -578,7 +578,9 @@ function exerciseCard(ctx, entry, pos, count) {
   const effSecs = f.timer ? (store.get().settings.durOv?.[holdKey(item.ex, baseSecs)] ?? (baseSecs || f.secs || 30)) : null;
   const name = ex.band ? displayName(item.ex, mode) : ex.name;
   const open = isOpen(ctx, entry);
-  const last = inputs ? lastSessionFor(item.ex, dayCtx, ex.band ? mode : undefined) : null;
+  // an "exercise of choice" reads the history of the name typed on it
+  const nm = isArmChoice ? alt : undefined;
+  const last = inputs ? lastSessionFor(item.ex, dayCtx, ex.band ? mode : undefined, nm) : null;
   const doneN = exerciseSetsDone(pid, dayId, entry);
   const setRec = exRec?.sets || [];
 
@@ -612,7 +614,7 @@ function exerciseCard(ctx, entry, pos, count) {
   // --- head ---
   card.append(h('div', { class: 'ex-head' },
     h('div', { class: 'grow' },
-      h('button', { class: 'ex-name', style: 'text-align:left', onclick: () => historySheet(item.ex, mode) },
+      h('button', { class: 'ex-name', style: 'text-align:left', onclick: () => historySheet(item.ex, mode, isArmChoice ? alt : undefined) },
         name,
         item.opt ? h('span', { class: 'chip', style: 'margin-left:7px' }, 'optional') : null,
         entry.skipped ? h('span', { class: 'chip bad', style: 'margin-left:7px' }, 'skipped') : null,
@@ -673,6 +675,7 @@ function exerciseCard(ctx, entry, pos, count) {
         onclick: () => {
           if (mode === m) return;
           setExerciseField(pid, dayId, key, { mode: m });
+          rememberMode(item.ex, m);      // the next card opens on this
           refreshCard(ctx, key);
         },
       }, m === 'band' ? 'Band' : 'Cable + weight')),
@@ -681,14 +684,28 @@ function exerciseCard(ctx, entry, pos, count) {
 
   // --- arm "exercise of choice" name ---
   if (isArmChoice) {
-    const lastAlt = lastSessionFor(item.ex, dayCtx)?.alt;
+    // names typed before: tap one, or type a new one
+    const names = namesFor(item.ex);
+    const listId = `names-${item.ex}`;
+    const save = (v) => {
+      const val = v.trim();
+      if (val === alt) return;
+      setExerciseField(pid, dayId, key, { alt: val });
+      refreshCard(ctx, key);        // weights and hints follow the name
+    };
     const nameIn = h('input', {
-      class: 'txt', style: 'height:42px;margin-top:8px',
-      placeholder: lastAlt ? `last time: ${lastAlt}` : 'Which exercise? e.g. Rope Pushdown',
+      class: 'txt', style: 'height:42px;margin-top:8px', list: listId, autocomplete: 'off',
+      placeholder: names[0] ? `last time: ${names[0]}` : 'Which exercise? e.g. Rope Pushdown',
       value: alt,
-      onchange: () => setExerciseField(pid, dayId, key, { alt: nameIn.value.trim() }),
+      onchange: () => save(nameIn.value),
     });
-    card.append(nameIn);
+    card.append(nameIn, h('datalist', { id: listId }, ...names.map((n) => h('option', { value: n }))));
+    if (names.length) {
+      card.append(h('div', { class: 'namechips' }, ...names.slice(0, 8).map((n) => h('button', {
+        class: `chip${nameKey(n) === nameKey(alt) ? ' accent' : ''}`,
+        onclick: () => save(n),
+      }, n))));
+    }
   }
 
   // --- volleyball: three rows of three counts, typed in ---
@@ -696,8 +713,11 @@ function exerciseCard(ctx, entry, pos, count) {
 
   // --- overload: every working set clean last time → today starts heavier ---
   // The new weight is already in the boxes; you can still type over it.
+  // never in warm-up or rehab: those stay light on purpose
+  const secTag = plannedDay(pid, dayId)?.sections.find((x) => x.si === entry.si)?.sec.tag;
   const bump = f.weight && !entry.skipped && !dayCtx.deload && !isEasyDay(pid, dayId)
-    ? overloadHint(item.ex, dayCtx, ex.band ? mode : undefined) : null;
+    && secTag !== 'warmup' && secTag !== 'rehab'
+    ? overloadHint(item.ex, dayCtx, ex.band ? mode : undefined, nm) : null;
   if (bump) bump.next = Math.round((bump.lastWeight + BUMP_KG) * 10) / 10;
   if (bump && !done && doneN === 0) {
     card.append(h('div', { class: 'hint' },
@@ -930,8 +950,9 @@ function numBox({ value, placeholder, decimal, onSave }) {
     if (!ok) { el.value = good; el.classList.remove('nudge'); void el.offsetWidth; el.classList.add('nudge'); return; }
     if (lat !== el.value) el.value = lat;
     good = el.value;
+    el._dirty = true;
   });
-  el.addEventListener('change', () => { const v = parseNum(el.value); el.value = v == null || Number.isNaN(v) ? '' : String(v); good = el.value; onSave(); });
+  el.addEventListener('change', () => { el._dirty = false; const v = parseNum(el.value); el.value = v == null || Number.isNaN(v) ? '' : String(v); good = el.value; onSave(); });
   return el;
 }
 const valOf = (el) => { if (!el) return undefined; const v = parseNum(el.value); return v == null || Number.isNaN(v) ? null : v; };
@@ -950,7 +971,8 @@ function setRow(ctx, entry, i, last, f, bump, editing) {
     ? (isWU ? `WU${sch.wu > 1 ? i + 1 : ''}` : `WS${sch.ws > 1 ? i - entry.wu + 1 : ''}`)
     : `${i + 1}`;
 
-  const prevSet = last?.sets?.find((s2) => s2.i === i) ?? last?.sets?.[last?.sets?.length - 1];
+  // only a set that existed last time has a previous number; extra sets start blank
+  const prevSet = last?.sets?.find((s2) => s2.i === i) ?? null;
   let wIn = null, rIn = null, bIn = null;
 
   // only the fields on the card are written, so a hidden field keeps its old value
@@ -965,7 +987,13 @@ function setRow(ctx, entry, i, last, f, bump, editing) {
     toast(now ? `Set ${i + 1} skipped` : `Set ${i + 1} back in`);
     afterChange(ctx, key);
   };
+  // iPhone Safari doesn't blur a box when you tap a button, so a value typed
+  // and then ticked never fired "change": save it (and carry it down) first.
+  const flushTyped = () => {
+    for (const el of [wIn, bIn, rIn]) if (el?._dirty) el.dispatchEvent(new Event('change'));
+  };
   const doTick = () => {
+    flushTyped();
     const { dayJustCompleted } = toggleSet(pid, dayId, entry, i, inputs ? readInputs() : {});
     const nowTicked = !ticked;
     // The first set you tick today starts the workout clock if you forgot to.
@@ -1001,7 +1029,7 @@ function setRow(ctx, entry, i, last, f, bump, editing) {
         unlockAudio();
         // An empty weight box on an exercise you have loaded before is probably a
         // slip, so ask. Never asked for exercises you've only done without weight.
-        if (!ticked && wIn && wIn.value === '' && usedWeightBefore(item.ex, ex.band ? entry.mode : undefined)) {
+        if (!ticked && wIn && wIn.value === '' && usedWeightBefore(item.ex, ex.band ? entry.mode : undefined, ARM_CHOICE.has(item.ex) ? (store.day(dayId, pid)?.ex?.[key]?.alt || '') : undefined)) {
           confirmNoWeight(ex.name, doTick, () => wIn.focus());
           return;
         }
@@ -1047,7 +1075,7 @@ function setRow(ctx, entry, i, last, f, bump, editing) {
     // On a deload day the prescription is "about 60% of last time" — prefill that
     // rather than last week's working weight, so going light is the default.
     const suggested = ctx.dayCtx.deload ? deloadWeight(prevSet?.weight ?? null)
-      : (bump && !isWU ? bump.next : (prevSet?.weight ?? null));
+      : (bump && !isWU && prevSet ? bump.next : (prevSet?.weight ?? null));
     wIn = numBox({ value: st?.weight ?? suggested, placeholder: ctx.dayCtx.deload ? 'kg (light)' : 'kg', decimal: true,
       onSave: () => { saveLog(); carryDown('weight', wIn); } });
     boxesOf('weight')[i] = wIn;
@@ -1135,7 +1163,7 @@ const dayHasTicks = (pid, dayId) =>
   Object.values(store.day(dayId, pid)?.ex || {}).some((x) => (x.sets || []).some((v) => v?.done));
 
 // Have you ever logged a weight on this exercise (in this mode)?
-const usedWeightBefore = (exId, mode) => historyFor(exId).some((r) =>
+const usedWeightBefore = (exId, mode, name) => historyFor(exId, name).some((r) =>
   (!mode || r.mode === mode) && r.sets.some((x) => x.weight != null && x.weight !== ''));
 
 function confirmNoWeight(name, onYes, onAdd) {
@@ -1284,8 +1312,12 @@ function onDayCompleted(pid, dayId, rerender) {
     const exRec = rec?.ex?.[e.key];
     if (!exRec) continue;
     setsDone += (exRec.sets || []).filter((x) => x?.done).length;
-    if (seen.has(e.item.ex)) continue;
-    seen.add(e.item.ex);
+    // an "exercise of choice" is its own exercise per name
+    const nm = ARM_CHOICE.has(e.item.ex) ? (exRec.alt || '') : undefined;
+    const seenKey = nm === undefined ? e.item.ex : `${e.item.ex}|${nameKey(nm)}`;
+    if (seen.has(seenKey)) continue;
+    seen.add(seenKey);
+    const prName = nm ? `${EX[e.item.ex].name} — ${nm.trim()}` : EX[e.item.ex].name;
     // box height: higher or lower is better, per exercise
     const dir = boxDir(e.item.ex, pid, dayId, e.key);
     const boxesToday = (exRec.sets || []).filter((x) => x?.done && x.box != null).map((x) => +x.box);
@@ -1296,9 +1328,9 @@ function onDayCompleted(pid, dayId, rerender) {
     }
     const todayW = Math.max(...(exRec.sets || []).map((x) => (x?.weight != null ? +x.weight : -Infinity)));
     if (!isFinite(todayW)) continue;
-    const prevBest = bestWeight(historyFor(e.item.ex)
+    const prevBest = bestWeight(historyFor(e.item.ex, nm)
       .filter((hh) => !(!hh.run && hh.pid === pid && hh.dayId === dayId)));
-    if (prevBest === null || todayW > prevBest) prs.push({ name: EX[e.item.ex].name, weight: todayW, prev: prevBest });
+    if (prevBest === null || todayW > prevBest) prs.push({ name: prName, weight: todayW, prev: prevBest });
   }
   chime('done');
   // If that was the last day of the program, the finish screen follows the

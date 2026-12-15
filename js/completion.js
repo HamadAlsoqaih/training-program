@@ -12,6 +12,7 @@
 // ============================================================================
 import { getDay, getWeek, dayExercises, phaseOf, totalDays, totalWeeks, PROGRAM_LIST, layoutOfRecord } from './program.js';
 import { schemeSets } from './schemes.js';
+import { EX } from './exercises.js';
 import * as store from './state.js';
 import {
   indexToId, idToIndex, dateForIndex, todayId, todaySlot, timeForDayId,
@@ -40,6 +41,27 @@ function applyOverride(item, ov) {
   }
   return { sch, rest: ov.rest != null ? ov.rest : item.rest };
 }
+
+// Band ↔ cable + weight. A logged exercise keeps what it was logged as (no
+// stored mode = band, as it always was). One not logged yet starts on the
+// mode you last picked for that exercise.
+function modeOf(exId, exRec) {
+  if (exRec?.mode) return exRec.mode;
+  if ((exRec?.sets || []).some((x) => x && (x.done || x.weight != null || x.skipped))) return 'band';
+  return store.get().settings.lastMode?.[exId] || 'band';
+}
+// a set written on a band exercise pins the mode it was shown in
+const pinMode = (ex, entry) => {
+  if (!ex.mode && entry?.mode && EX[entry.item?.ex]?.band) ex.mode = entry.mode;
+};
+
+// --- "exercise of choice" names ------------------------------------------------
+// Triceps / biceps are a slot you fill with an exercise of your choice; the name
+// you type is the exercise. History, last-time weights, PRs and the add-weight
+// hint are kept per name (case and spaces ignored). Entries with no name stay
+// under the plain exercise.
+export const NAMED = new Set(['triceps', 'biceps']);
+export const nameKey = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 // "It's been a long time" start: the first two weeks run at 2 working sets
 // wherever the program asks for 3 or more, while you learn the movements. Your
@@ -98,7 +120,7 @@ function buildPlanned(pid, dayId, rec, easy) {
         // removed (its last set deleted) counts like skipped: settled, no work
         skipped: !!ov?.skipped || !!ov?.removed,
         removed: !!ov?.removed,
-        mode: rec?.ex?.[base.key]?.mode || 'band',
+        mode: modeOf(base.item.ex, rec?.ex?.[base.key]),
         edited: !!ov && Object.keys(ov).some((k) => !['skipped', 'removed', 'fields'].includes(k)),
       };
     });
@@ -184,6 +206,7 @@ function buildHistoryIndex() {
           total: e.sets, doneCount, wu: e.wu, wsTotal: e.sets - e.wu, wsDone,
           defReps: e.sch.reps ?? null, side: !!e.item.side, taps, deload: light,
           alt: exRec?.alt || null, mode: exRec?.mode || 'band',
+          nk: NAMED.has(e.item.ex) ? nameKey(exRec?.alt) : null,
           note: rec.note || null,
         });
       }
@@ -200,7 +223,43 @@ export function historyIndex() {
   return histCache.index;
 }
 
-export const historyFor = (exId) => historyIndex().get(exId) || [];
+// name: for a NAMED exercise, only the sessions logged under that name ('' =
+// the unnamed ones). Leave it out for everything.
+export const historyFor = (exId, name) => {
+  const list = historyIndex().get(exId) || [];
+  if (name === undefined || name === null || !NAMED.has(exId)) return list;
+  const k = nameKey(name);
+  return list.filter((r) => r.nk === k);
+};
+
+// Each NAMED exercise split into its names: [{ exId, name, label, list }].
+// Everything else is one group. For per-exercise totals and PRs.
+export function historyGroups() {
+  const out = [];
+  for (const [exId, list] of historyIndex()) {
+    if (!NAMED.has(exId)) { out.push({ exId, name: null, label: EX[exId]?.name || exId, list }); continue; }
+    const by = new Map();
+    for (const r of list) {
+      let g = by.get(r.nk);
+      if (!g) by.set(r.nk, (g = { exId, name: r.nk, label: EX[exId]?.name || exId, list: [] }));
+      g.list.push(r);
+      if (r.alt && r.alt.trim()) g.label = `${EX[exId]?.name || exId} — ${r.alt.trim()}`;   // newest spelling wins
+    }
+    out.push(...by.values());
+  }
+  return out;
+}
+
+// Names typed before for a NAMED exercise, most recent first (one spelling each).
+export function namesFor(exId) {
+  const seen = new Map();
+  const list = historyIndex().get(exId) || [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const a = (list[i].alt || '').trim().replace(/\s+/g, ' ');
+    if (a && !seen.has(nameKey(a))) seen.set(nameKey(a), a);
+  }
+  return [...seen.values()];
+}
 
 // Timestamp of a given day — used to ask "what did I do BEFORE this session?"
 export const dayTime = (pid, dayId) => timeForDayId(pid, dayId);
@@ -209,8 +268,8 @@ export const dayTime = (pid, dayId) => timeForDayId(pid, dayId);
 // the day you are currently looking at. Progression follows the exercise, not
 // the program, and a mis-anchored program can never hide your history.
 //   ctx: { pid, dayId } of the day being viewed, or a legacy timestamp number.
-export function lastSessionFor(exId, ctx, mode) {
-  const list = historyFor(exId);
+export function lastSessionFor(exId, ctx, mode, name) {
+  const list = historyFor(exId, name);
   const cur = typeof ctx === 'object' && ctx ? ctx : null;
   const beforeT = typeof ctx === 'number' ? ctx : null;
   for (let i = list.length - 1; i >= 0; i--) {
@@ -224,8 +283,8 @@ export function lastSessionFor(exId, ctx, mode) {
 }
 
 // Same, but skipping deload sessions — what "how strong am I" questions want.
-export function lastWorkingSessionFor(exId, ctx, mode) {
-  const list = historyFor(exId);
+export function lastWorkingSessionFor(exId, ctx, mode, name) {
+  const list = historyFor(exId, name);
   const cur = typeof ctx === 'object' && ctx ? ctx : null;
   for (let i = list.length - 1; i >= 0; i--) {
     const r = list[i];
@@ -252,8 +311,8 @@ export function bestWeight(list) {
 // A set ticked without typing reps counts as the prescribed reps (that's how
 // the app records "did what it said"). With no prescribed number (warm-up /
 // working-set items), every set needs its reps typed and none may drop off.
-export function overloadHint(exId, ctx, mode) {
-  const last = lastWorkingSessionFor(exId, ctx, mode);
+export function overloadHint(exId, ctx, mode, name) {
+  const last = lastWorkingSessionFor(exId, ctx, mode, name);
   if (!last || last.wsTotal <= 0) return null;
   if (!last.run && isEasyDay(last.pid, last.dayId)) return null;
   const ws = last.sets.filter((s) => s.i >= last.wu && s.done);
@@ -395,6 +454,7 @@ export function toggleSet(pid, dayId, entry, setIdx, extras = {}) {
     const d = dayRec(s, pid, dayId);
     clearAssumed(d);
     const ex = exRec(d, entry.key);
+    pinMode(ex, entry);
     const cur = ex.sets[setIdx];
     if (cur?.done) {
       ex.sets[setIdx] = { ...cur, done: false };
@@ -416,6 +476,7 @@ export function setLog(pid, dayId, entry, setIdx, patch) {
     const d = dayRec(s, pid, dayId);
     clearAssumed(d);
     const ex = exRec(d, entry.key);
+    pinMode(ex, entry);
     const cur = { ...(ex.sets[setIdx] || {}) };
     for (const [k, v] of Object.entries(patch || {})) if (v !== undefined) cur[k] = v;
     ex.sets[setIdx] = cur;
@@ -431,6 +492,7 @@ export function completeSection(pid, dayId, entries, { includeOpt = false } = {}
     for (const e of entries) {
       if ((e.item.opt && !includeOpt) || e.skipped) continue;
       const ex = exRec(d, e.key);
+      pinMode(ex, e);
       for (let i = 0; i < e.sets; i++) ex.sets[i] = { ...(ex.sets[i] || {}), done: true, loggedAt: Date.now() };
     }
     d.lastLoggedAt = Date.now();
@@ -988,4 +1050,24 @@ export function startWeekHere(pid, week, slot, dateISO) {
     }
   });
   return true;
+}
+
+// Phones from before "remember band / cable": take each band exercise's last
+// logged mode from history once, so the first card opens on it.
+export function seedLastModes() {
+  if (store.get().settings.lastModeSeeded) return false;
+  const modes = {};
+  for (const [exId, list] of historyIndex()) {
+    if (!EX[exId]?.band || !list.length) continue;
+    modes[exId] = list[list.length - 1].mode || 'band';
+  }
+  store.update((s) => {
+    s.settings.lastMode = { ...modes, ...(s.settings.lastMode || {}) };
+    s.settings.lastModeSeeded = true;
+  });
+  return true;
+}
+
+export function rememberMode(exId, mode) {
+  store.update((s) => { (s.settings.lastMode || (s.settings.lastMode = {}))[exId] = mode; });
 }

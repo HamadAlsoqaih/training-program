@@ -42,6 +42,8 @@ jobs:
         run: node tests/rezero.mjs
       - name: Re:Zero v3 Upper A and program list checks
         run: node tests/v3.mjs
+      - name: Per-name history and band / cable memory checks
+        run: node tests/logging.mjs
       - name: Notification server checks
         run: npm ci --no-audit --no-fund && node tests/notify.mjs
 

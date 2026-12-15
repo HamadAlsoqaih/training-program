@@ -1184,10 +1184,13 @@ function restDayCard(pid, dayId, prog, rerender) {
     h('div', { class: 'h2', style: 'margin-top:8px' }, 'Full Rest'),
     h('div', { class: 'small dim', style: 'margin:8px auto 16px;max-width:320px' },
       'No training, no cardio today. Recovery is where the adaptation happens — eat your protein (180–200 g) and sleep.'),
-    h('button', {
-      class: `btn ${done ? '' : 'primary'}`,
-      onclick: () => { markDay(pid, dayId, done ? null : 'done'); rerender(); },
-    }, done ? '✓ Rest day complete — undo' : 'Mark rest day complete'),
+    // a passed rest day counts by itself: nothing to tap, nothing to undo
+    prog.rest
+      ? h('div', { class: 'chip good', style: 'display:inline-flex' }, '✓ Rest day — counted once the day passed')
+      : h('button', {
+        class: `btn ${done ? '' : 'primary'}`,
+        onclick: () => { markDay(pid, dayId, done ? null : 'done'); rerender(); },
+      }, done ? '✓ Rest day complete — undo' : 'Mark rest day complete'),
   );
 }
 
@@ -1394,7 +1397,9 @@ function footerButtons(pid, dayId, rec, prog, rerender) {
   const wrap = h('div', { style: 'display:flex;gap:8px;margin-top:16px;flex-wrap:wrap' });
   wrap.append(h('button', { class: 'btn sm grow', onclick: () => noteSheet(pid, dayId, rerender) },
     rec.note ? '✍️ Edit note' : '✍️ Add note'));
-  if (prog.status === 'done') {
+  if (prog.status === 'done' && prog.rest) {
+    // counted automatically; reopening it would change nothing
+  } else if (prog.status === 'done') {
     wrap.append(h('button', { class: 'btn sm grow', onclick: () => { markDay(pid, dayId, null); rerender(); } }, '↺ Reopen day'));
   } else if (prog.status === 'skipped') {
     wrap.append(h('button', { class: 'btn sm grow', onclick: () => { markDay(pid, dayId, null); rerender(); } }, '↺ Unskip day'));

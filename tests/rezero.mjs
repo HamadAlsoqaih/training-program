@@ -49,7 +49,7 @@ const oldSave = {
 };
 store.importJson(JSON.stringify({ state: oldSave }), 'replace');
 
-eq('freeze: setup moves to layout 2', store.setupOf(Z).layoutV, 2);
+eq('freeze: setup moves to the current layout', store.setupOf(Z).layoutV, 3);
 eq('freeze: logged days stamped v1', [store.day('w1d1', Z).lv, store.day('w1d7', Z).lv], [1, 1]);
 eq('freeze: logged Upper A keeps its core', tags('w1d1'), 'warmup rehab strength arms core');
 eq('freeze: logged Lower A keeps its cardio', tags('w1d7'), 'strength cardio');

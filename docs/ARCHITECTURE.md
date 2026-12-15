@@ -106,7 +106,10 @@ import, `freezeLayouts()` (state.js) stamps every existing day record — this r
 and earlier runs — with `lv` (the layout it was logged on) and records
 `setup.layoutV`. `getDay(pid, id, lv?)` builds a stamped day from its own
 layout; unstamped days use the current one. Day records are keyed by position
-(`s2i0`), so this is what keeps old logs on the right exercise.
+(`s2i0`), so this is what keeps old logs on the right exercise. A record that
+was only opened (no status, no logged sets, no edits) is left unstamped and
+moves to the new layout. Re:Zero: v1 → v2 (short upper warm-up/rehab, core on
+Lower B, volleyball day), v2 → v3 (Upper A reorder, cable lateral raise gone).
 
 ## Repeat blocks
 

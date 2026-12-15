@@ -32,7 +32,7 @@
 //   note, skipReason, cardioDone, startedAt, elapsedMs, contacts
 // }
 // ============================================================================
-import { PROGRAM_LIST, DEFAULT_PROGRAM } from './registry.js';
+import { PROGRAM_LIST, DEFAULT_PROGRAM, V1_PROGRAM } from './registry.js';
 
 const KEY = 't15.state.v1'; // key kept stable so existing installs migrate in place
 
@@ -127,7 +127,9 @@ function freezeLayouts(programs) {
     const cur = b.setup.layoutV || 1;
     if (cur >= target) continue;
     const stamp = (days) => {
-      for (const rec of Object.values(days || {})) if (rec && typeof rec === 'object' && !rec.lv) rec.lv = cur;
+      for (const rec of Object.values(days || {})) {
+        if (rec && typeof rec === 'object' && !rec.lv && !untouched(rec)) rec.lv = cur;
+      }
     };
     stamp(b.days);
     for (const r of b.runs || []) stamp(r.days);
@@ -135,10 +137,17 @@ function freezeLayouts(programs) {
   }
 }
 
+// A record that only exists (opened, nothing logged, no edits, no status) has
+// nothing tied to the old layout, so it moves to the new one.
+function untouched(rec) {
+  return Object.keys(rec).every((k) => k === 'status' || k === 'ex')
+    && !rec.status && !Object.keys(rec.ex || {}).length;
+}
+
 // v1 → v2: the old single-program save becomes the 15-week program's bucket.
 function migrateV1(old) {
   const next = DEFAULTS();
-  next.programs[DEFAULT_PROGRAM] = {
+  next.programs[V1_PROGRAM] = {
     ...emptyProgram(),
     started: !!old.setup?.done,
     startedAt: old.setup?.done ? Date.now() : null,
@@ -154,9 +163,9 @@ function migrateV1(old) {
     fatigue: old.fatigue || [],
   };
   next.settings = migrateAccent({ ...next.settings, ...(old.settings || {}) }, old.settings || {});
-  next.session = old.session ? { ...old.session, pid: DEFAULT_PROGRAM } : null;
+  next.session = old.session ? { ...old.session, pid: V1_PROGRAM } : null;
   next.onboarded = !!old.setup?.done;
-  next.activeProgram = DEFAULT_PROGRAM;
+  next.activeProgram = V1_PROGRAM;
   return next;
 }
 

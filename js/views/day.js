@@ -12,7 +12,7 @@
 import { h, toast } from '../util.js';
 import {
   EX, getDay, getWeek, schemeLabel, fmtSecs, ytUrl, hasVideo, displayName, totalDays,
-  getProgram, PROGRAM_LIST,
+  getProgram, VISIBLE_PROGRAMS,
 } from '../program.js';
 import * as store from '../state.js';
 import {
@@ -373,7 +373,7 @@ const shortProgramName = (pid) => getProgram(pid).name.replace(/ Program$/, '');
 // Shown on #/today when the active program has not started yet, or has ended.
 export function renderProgramGate(pid, status, rerender) {
   const program = getProgram(pid);
-  const other = PROGRAM_LIST.filter((p) => p.id !== pid && store.prog(p.id).started);
+  const other = VISIBLE_PROGRAMS.filter((p) => p.id !== pid && store.prog(p.id).started);
   const before = status.state === 'before';
   const wrap = h('div');
 

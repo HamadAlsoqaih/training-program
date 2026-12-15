@@ -15,7 +15,7 @@
 import { h, svgRing, toast } from './util.js';
 import * as store from './state.js';
 import { todayId, programStatus } from './schedule.js';
-import { DEFAULT_PROGRAM, PROGRAMS } from './program.js';
+import { DEFAULT_PROGRAM, PROGRAMS, isHidden } from './program.js';
 import { onCountdown, extendCountdown, skipCountdown, fmtMs, acquireWakeLock, releaseWakeLock } from './timers.js';
 import { closeStaleSession, migrateEasyStart } from './completion.js';
 import { initPush } from './push.js';
@@ -58,7 +58,7 @@ function render(opts = {}) {
     tabbar.style.display = 'none';
     // first run: the start screen follows whichever program you pick on it
     const r = parseRoute();
-    const pid = r.name === 'start' && PROGRAMS[r.args[0]] ? r.args[0] : DEFAULT_PROGRAM;
+    const pid = r.name === 'start' && PROGRAMS[r.args[0]] && !isHidden(r.args[0]) ? r.args[0] : DEFAULT_PROGRAM;
     view().replaceChildren(renderStart(pid, () => { location.hash = '#/today'; render(); }));
     return;
   }
@@ -69,6 +69,12 @@ function render(opts = {}) {
   const prevScroll = window.scrollY;
   const rerender = (o) => render({ keepScroll: true, ...(o || {}) });
   const validPid = (p) => (PROGRAMS[p] ? p : store.activePid());
+  // start / restart: only programs still offered, or the one you're on
+  const startPid = (p) => {
+    const a = store.activePid();
+    if (PROGRAMS[p] && (!isHidden(p) || p === a)) return p;
+    return isHidden(a) ? DEFAULT_PROGRAM : a;
+  };
 
   let el, tab = 'today';
   switch (name) {
@@ -84,8 +90,8 @@ function render(opts = {}) {
       el = renderWeek(validPid(args[0]), +args[1], rerender); tab = 'program'; break;
     case 'start':
       tabbar.style.display = 'none';
-      view().replaceChildren(renderStart(validPid(args[0]), () => { location.hash = '#/today'; render(); },
-        { restart: args[1] === 'restart' && store.prog(validPid(args[0])).started }));
+      view().replaceChildren(renderStart(startPid(args[0]), () => { location.hash = '#/today'; render(); },
+        { restart: args[1] === 'restart' && store.prog(startPid(args[0])).started }));
       return;
     case 'progress':
       el = renderProgress(rerender); tab = 'progress'; break;

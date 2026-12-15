@@ -3,7 +3,7 @@
 //   Programs  →  Program (start / continue + phases)  →  Phase  →  Week  →  Day
 // ============================================================================
 import { h, svgRing, toast } from '../util.js';
-import { PROGRAM_LIST, getProgram, getWeek, totalWeeks, getDay } from '../program.js';
+import { VISIBLE_PROGRAMS, getProgram, getWeek, totalWeeks, getDay } from '../program.js';
 import { weekProgress, dayProgress, startWeekChoices, repeatPlanForWeek } from '../completion.js';
 import * as store from '../state.js';
 import {
@@ -32,9 +32,12 @@ export function renderPrograms() {
   const activePid = store.activePid();
   const container = h('div', h('div', { class: 'h1', style: 'margin-bottom:4px' }, 'Programs'),
     h('div', { class: 'small dim', style: 'margin-bottom:14px' },
-      'Each program keeps its own schedule and progress. Your logged weights carry across both.'));
+      'Each program keeps its own schedule and progress.'));
 
-  for (const program of PROGRAM_LIST) {
+  // the active program always shows, even one no longer offered
+  const list = VISIBLE_PROGRAMS.some((p) => p.id === activePid)
+    ? VISIBLE_PROGRAMS : [getProgram(activePid), ...VISIBLE_PROGRAMS];
+  for (const program of list) {
     const pid = program.id;
     const p = progressOf(pid);
     const bucket = store.prog(pid);

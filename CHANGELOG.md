@@ -20,6 +20,12 @@ Every version of this app, from the first build to today. Newest first.
   and the program report are kept per name (case and spaces ignored). Old logs
   stay under the name typed on them; unnamed ones stay under the plain exercise.
 - **No add-weight hint in warm-up or rehab.**
+- **Rest days count as done once the day has passed**, without tapping Done.
+  Read off the calendar (nothing is written), so a rest day that moves back
+  into the future — Start Week here, a deload or repeat week — is open again.
+  Rest days you marked yourself keep their mark; optional days (the volleyball
+  day) and missed training days are never closed this way. Week progress,
+  streak, adherence and the "days behind" banner all follow it.
 
 ---
 

@@ -17,7 +17,7 @@ import * as store from './state.js';
 import {
   indexToId, idToIndex, dateForIndex, todayId, todaySlot, timeForDayId,
   isDeloadId, deloadIdParts, deloadDayId, deloadBlocks, realToday, toISO, mapForWeek, calIndexOf,
-  weekIdsInOrder, dateForId, saveWeekArrangement,
+  weekIdsInOrder, dateForId, saveWeekArrangement, isDayPast,
 } from './schedule.js';
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -373,10 +373,19 @@ export function toggleSkipSet(pid, dayId, entry, setIdx) {
   return skipped;
 }
 
+// A rest day counts as done once its date has passed, without tapping Done.
+// Nothing is written: it's read off the calendar, so a rest day that moves
+// back into the future (Start Week here, a deload or repeat week) is open
+// again. A rest day you marked yourself keeps what you marked. Optional and
+// training days are never closed this way.
+export const restDayPassed = (pid, dayId, rec = store.day(dayId, pid)) =>
+  !rec?.status && getDay(pid, dayId, layoutOfRecord(pid, rec))?.kind === 'off' && isDayPast(pid, dayId);
+
 export function dayProgress(pid, dayId) {
   const rec = store.day(dayId, pid);
   if (rec?.status === 'done') return { pct: 1, status: 'done', auto: rec.auto };
   if (rec?.status === 'skipped') return { pct: 0, status: 'skipped' };
+  if (restDayPassed(pid, dayId, rec)) return { pct: 1, status: 'done', rest: true };
   const planned = plannedDay(pid, dayId);
   if (!planned) return { pct: 0, status: null };
   const req = requiredEntries(planned);
@@ -407,8 +416,10 @@ export function weekProgress(pid, week) {
 export function firstOpenIndex(pid) {
   const n = totalDays(pid);
   for (let i = 0; i < n; i++) {
-    const rec = store.day(indexToId(i, pid), pid);
-    if (!rec || (rec.status !== 'done' && rec.status !== 'skipped')) return i;
+    const id = indexToId(i, pid);
+    const rec = store.day(id, pid);
+    if (rec?.status === 'done' || rec?.status === 'skipped' || restDayPassed(pid, id, rec)) continue;
+    return i;
   }
   return n;
 }

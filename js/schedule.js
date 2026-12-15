@@ -25,7 +25,7 @@
 // calIndexOf() goes one way, slotAtCal() the other, and every date in the app
 // comes from dateForCal().
 // ============================================================================
-import { get, setupOf, activePid, update } from './state.js';
+import { get, setupOf, activePid, update, prog } from './state.js';
 import { totalDays, totalWeeks, getProgram, getDay } from './program.js';
 import {
   deloadBlocks, deloadBlock, blockCalStart, calIndexOf, slotAtCal,
@@ -346,6 +346,16 @@ export function dayIdAtCal(pid, c) {
 
 // The last calendar slot the program occupies (deload weeks included).
 export const lastCalIndex = (pid = activePid()) => calIndexOf(totalDays(pid) - 1, pid);
+
+// Has this day's date gone by (today not included)? Only for a started
+// program; a deload or repeat day whose block is gone has no date, so no.
+export function isDayPast(pid, dayId, now = new Date()) {
+  const st = prog(pid);
+  if (!st?.started || !st.setup?.anchorDate) return false;
+  const k = deloadIdParts(dayId);
+  if (k && !deloadBlock(k.block, pid)) return false;
+  return calIndexOfDayId(pid, dayId) < calToday(now, pid);
+}
 
 // Sort key for history: a real date when we have an anchor, else the index.
 export const timeForDayId = (pid, dayId) => {

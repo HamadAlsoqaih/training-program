@@ -27,6 +27,9 @@ import { renderSettings, renderStart } from './views/settings.js';
 
 const view = () => document.getElementById('view');
 let currentRoute = null;
+// scroll position per screen, for coming back to it
+const scrollMemo = new Map();
+let shownKey = null;
 
 // --- theme accent -----------------------------------------------------------
 function applyAccent(hex) {
@@ -68,6 +71,11 @@ function render(opts = {}) {
   const { name, args } = parseRoute();
   currentRoute = { name, args };
   const prevScroll = window.scrollY;
+  // remember where you were on the screen you're leaving
+  if (shownKey) scrollMemo.set(shownKey, prevScroll);
+  const routeKey = location.hash || '#/today';
+  const cameBack = routeKey !== shownKey && scrollMemo.has(routeKey);
+  shownKey = routeKey;
   const rerender = (o) => render({ keepScroll: true, ...(o || {}) });
   const validPid = (p) => (PROGRAMS[p] ? p : store.activePid());
   // start / restart: only programs still offered, or the one you're on
@@ -115,6 +123,9 @@ function render(opts = {}) {
   document.querySelectorAll('#tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
 
   if (opts.keepScroll || opts.scrollNext) window.scrollTo(0, prevScroll);
+  // back on a screen you were on (Settings, Progress, a program page): where you
+  // left it. A workout day keeps opening at the top / its current exercise.
+  else if (cameBack && name !== 'day' && name !== 'today') window.scrollTo(0, scrollMemo.get(routeKey));
   else window.scrollTo(0, 0);
   // the next exercise just opened: glide to it (from where you were, not the top)
   if (opts.scrollNext) {

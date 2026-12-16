@@ -4,6 +4,24 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## v24 — Hub sync fixes, and Settings remembers where you were
+
+- **Dates:** a session is sent with the day you actually trained (on this
+  phone's clock, with the usual rollover hour), not the day it was planned
+  for. Sessions already on the hub are corrected on the next sync.
+- **Hub address:** only the site is used — a trailing slash or a pasted path
+  (…/api/mcp) is dropped.
+- **Big first upload:** history goes 10 sessions per request, with a longer
+  wait for the hub's answer. A request that fails twice is split into smaller
+  ones, and a large request left queued by the previous version is split
+  straight away, so the queue can't get stuck.
+- **Clearer messages:** “Offline” only when the phone is offline; otherwise
+  “Couldn’t reach the hub”. Test key names the address it tried and the site
+  the hub must allow.
+- **Scroll position:** Settings, Progress and program pages open where you
+  left them when you come back from another tab. Workout days still open at
+  the top.
+
 ## v23 — Sync to your fitness hub (off by default)
 
 - **Settings → 🔗 Sync to fitness hub:** a switch, the hub address and a sync

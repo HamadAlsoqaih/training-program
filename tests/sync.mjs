@@ -250,6 +250,33 @@ eq('hub address forms', [sync.endpointOf('hub.example.test'), sync.endpointOf('h
   eq('Test key: GET to the clean address with the key', [tk.ok, calls.at(-1).method, calls.at(-1).url, calls.at(-1).headers.Authorization], [true, 'GET', 'https://hub.example.test/api/ingest/training', 'Bearer pfh_t']);
 }
 
+// --- 12. end time ----------------------------------------------------------------------------
+{
+  const hr = 3600e3, T = noon(-3).getTime();
+  const late = { done: true, weight: 0, loggedAt: T + 20 * hr };            // a set ticked the next morning
+  const set = (t) => ({ done: true, weight: 0, loggedAt: t });
+  load({
+    w3d1: { status: 'done', startedAt: T, elapsedMs: 50 * 60e3, finishedAt: T + 20 * hr, ex: { s0i0: { sets: [set(T + 10 * 60e3), late] } } },   // stopwatch used
+    w3d3: { status: 'done', startedAt: T, finishedAt: T + hr, ex: { s0i0: { sets: [set(T + 30 * 60e3)] } } },                                  // no stopwatch
+    w3d4: { status: null, startedAt: T, ex: { s0i0: { sets: [set(T + 5 * 60e3)] }, s0i1: { sets: [set(T + 40 * 60e3)] } } },                                     // never finished
+    w2d4: { status: null, ex: { s0i0: { sets: [set(T)] } } },                                                                                  // no start time
+  });
+  const by = (id) => [...sync.buildSessions().values()].find((x) => x.external_id.endsWith(`:${id}`));
+  const isoT = (ms) => new Date(ms).toISOString();
+  eq('end = start + stopwatch, not the late set', by('w3d1').ended_at, isoT(T + 50 * 60e3));
+  eq('no stopwatch: the finish time', by('w3d3').ended_at, isoT(T + hr));
+  eq('not finished: the last ticked set', by('w3d4').ended_at, isoT(T + 40 * 60e3));
+  eq('no start time: end from the last set, still sent', [by('w2d4').started_at, by('w2d4').ended_at], [undefined, isoT(T)]);
+  mem.delete(sync.SYNC_KEY);
+  sync.saveSyncSettings({ url: 'hub.example.test', key: 'pfh_e', on: true });
+  reply = () => ({ status: 200, body: { ok: true } });
+  await sync.syncNow({ force: true });
+  const n0 = calls.length;
+  store.update((st) => { st.programs.rz.days.w3d1.elapsedMs = 55 * 60e3; });
+  await sync.syncNow({ force: true });
+  eq('a changed end time is resent', [calls.length - n0, calls.at(-1).json.sessions[0]?.ended_at], [1, isoT(T + 55 * 60e3)]);
+}
+
 if (fails) { console.error(`\n${fails} check(s) failed`); process.exit(1); }
 console.log('✓ All sync checks passed');
 process.exit(0);

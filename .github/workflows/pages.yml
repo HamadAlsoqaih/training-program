@@ -54,6 +54,8 @@ jobs:
         run: node tests/sync.mjs
       - name: App version matches the service worker
         run: node tests/version.mjs
+      - name: Timed holds keep their seconds
+        run: node tests/holds.mjs
       - name: Notification server checks
         run: npm ci --no-audit --no-fund && node tests/notify.mjs
 

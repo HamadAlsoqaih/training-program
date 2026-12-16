@@ -124,7 +124,10 @@ export function fmtMs(ms) {
 
 // --- countdown engine (rest + holds) ---------------------------------------
 // One active countdown at a time; UI subscribes to ticks.
-let countdown = null; // { label, endsAt, totalMs, kind, onDone }
+let countdown = null; // { label, endsAt, totalMs, kind, onDone, onStop, startedAt }
+// Seconds a countdown actually ran: real time since it started, never more
+// than its (possibly extended) length.
+const ranSecs = (c) => Math.max(0, Math.round(Math.min(Date.now() - c.startedAt, c.totalMs) / 1000));
 let rafId = null;
 const cdListeners = new Set();
 
@@ -139,7 +142,7 @@ function tickLoop() {
     countdown = null;
     notify();
     chime('done'); flash();
-    done.onDone?.();
+    done.onDone?.(ranSecs(done));
     return;
   }
   notify();
@@ -147,9 +150,9 @@ function tickLoop() {
 }
 
 let cdSeq = 0;
-export function startCountdown({ label, secs, kind = 'rest', onDone }) {
+export function startCountdown({ label, secs, kind = 'rest', onDone, onStop }) {
   cancelAnimationFrame(rafId);
-  countdown = { id: ++cdSeq, label, endsAt: Date.now() + secs * 1000, totalMs: secs * 1000, kind, onDone };
+  countdown = { id: ++cdSeq, label, endsAt: Date.now() + secs * 1000, totalMs: secs * 1000, kind, onDone, onStop, startedAt: Date.now() };
   notify();
   tickLoop();
 }
@@ -159,10 +162,13 @@ export function extendCountdown(secs) {
   countdown.totalMs += secs * 1000;
   notify();
 }
+// Stopped before the end: a hold reports how long it ran (onStop).
 export function skipCountdown() {
   cancelAnimationFrame(rafId);
+  const c = countdown;
   countdown = null;
   notify();
+  if (c?.onStop) c.onStop(ranSecs(c));
 }
 export const activeCountdown = () =>
   countdown && { ...countdown, remainMs: countdown.endsAt - Date.now() };

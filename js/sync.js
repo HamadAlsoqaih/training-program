@@ -144,7 +144,9 @@ function exerciseOf(e) {
       weight_kg: num(st.weight, 0, 1000),
       is_warmup: e.tag === 'warmup' || (e.wu > 0 && st.i < e.wu),
       completed: true,
-      notes: st.box != null ? `box ${st.box} cm` : undefined,
+      notes: [st.secs != null ? `${st.secs} s hold` : null, st.box != null ? `box ${st.box} cm` : null].filter(Boolean).join(' · ') || undefined,
+      // not in the contract yet (unknown fields are ignored): the hold in seconds
+      duration_s: num(st.secs, 0, 86400),
     };
     sets.push(set);
   }

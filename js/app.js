@@ -193,7 +193,7 @@ onCountdown((cd) => {
         rtime),
       h('button', { class: 'btn sm', onclick: () => extendCountdown(-30) }, '−30'),
       h('button', { class: 'btn sm', onclick: () => extendCountdown(30) }, '+30'),
-      h('button', { class: 'btn sm', onclick: () => skipCountdown() }, 'Skip'),
+      h('button', { class: 'btn sm', onclick: () => skipCountdown() }, cd.kind === 'hold' ? 'Stop' : 'Skip'),
     ));
     restUi = { id: cd.id, ringSpan, rt, rtime };
     restbar.classList.add('show');

@@ -4,6 +4,23 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.5.0 — Holds keep their time
+
+- **Every hold set saves its seconds.** When the timer runs out, the full time
+  (your own timer length if you changed it). Stop the timer early and the set
+  is logged with the seconds you actually held (from 3 s). Tick it by hand, or
+  with “✓ all”, and it saves the hold's length.
+- **A seconds box on each hold set**, filled in with the timer length, so you
+  can type the real time.
+- **Past sessions and history show the times**, e.g. “30 s · 17 s”, and the
+  weight too when a hold has one. Sessions from before this version never
+  saved a time, so they still show ✓ — no time is made up for them.
+- **Longest hold** shows in the exercise's history with a chart, and holds
+  have their own line in Progress → Lift progression (seconds).
+- **Hub:** each hold's seconds go with the set (as a note, and as
+  `duration_s` for when the hub adds a field for it).
+- The rest-bar button reads **Stop** during a hold.
+
 ## 3.4.0 — Version numbers, and session end times for the hub
 
 - **Version numbers:** the app is now **3.4.0** (Settings → 📲 App version).

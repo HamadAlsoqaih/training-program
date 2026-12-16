@@ -185,7 +185,12 @@ export function buildSessions() {
     const local = didAt ? toISO(new Date(didAt - roll))
       : rec.date || (planned && planned.getTime() > 0 ? toISO(planned) : undefined);
     const started = rec.startedAt > 0 ? rec.startedAt : 0;
-    const ended = rec.finishedAt > 0 && rec.finishedAt >= started ? rec.finishedAt : 0;
+    // End: the start plus the stopwatch time when the stopwatch was used (a set
+    // ticked later, say the next morning, doesn't stretch it); else when the
+    // day was finished; else when its last set was ticked.
+    const lastLog = Math.max(0, ...list.flatMap((e) => e.sets.filter((x) => x.done).map((x) => x.loggedAt || 0)));
+    const ended = started && rec.elapsedMs > 0 ? started + rec.elapsedMs
+      : [rec.finishedAt, lastLog].find((t) => t > 0 && t >= started) || 0;
     const program = PROGRAM_LIST.find((p) => p.id === e0.pid);
     const session = {
       external_id: ext,

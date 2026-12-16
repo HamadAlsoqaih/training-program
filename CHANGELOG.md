@@ -4,6 +4,18 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.4.0 — Version numbers, and session end times for the hub
+
+- **Version numbers:** the app is now **3.4.0** (Settings → 📲 App version).
+  From here: a very small fix goes up in the last number (3.4.1), a medium
+  change in the middle one (3.5.0), a very big change in the first (4.0.0).
+  Older entries below keep their old names (v1–v25).
+- **End time sent to the hub:** the start plus the stopwatch time when you used
+  the stopwatch — a set ticked later (the next morning, say) no longer pushes it
+  out. Without the stopwatch it's when the day was finished, and for a day
+  never marked finished it's when its last set was ticked (those used to go
+  with no end time). Sessions whose end time changes are sent again.
+
 ## v25 — Check for updates
 
 - **Settings → 📲 App version** shows the version you're on, with a

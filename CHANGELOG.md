@@ -4,6 +4,11 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.5.2 — Dark status bar, no stuck updates
+
+- Every pop-up (confirm, rename) is now the app's own dialog instead of the phone's built-in one. On iPhone the built-in one turned the status bar white.
+- Check for updates and the update itself now give up after 15 seconds on a bad connection, so the button can't stay stuck. The update always ends in a reload.
+
 ## 3.5.1 — Plan sync
 
 - With hub sync on, the app now sends its weekly plan in its own request, separate from sessions: sessions per week (the optional volleyball day counts, so weeks 1–2 = 4, weeks 3–12 = 5, prep week = 4) and the current week.

@@ -20,5 +20,27 @@ eq('every app file is in the update list', fs.readdirSync(new URL('../js', impor
 eq('the list has the shell', ['./index.html', './css/app.css', './js/app.js'].every((f) => assets.includes(f)), true);
 eq('install fetches past the HTTP cache', /new Request\(u, \{ cache: 'reload' \}\)/.test(sw), true);
 eq('sw.js itself is never cached', /endsWith\('\/sw\.js'\)/.test(sw), true);
+
+// --- the update never leaves the button stuck --------------------------------------------------
+{
+  const { applyUpdate } = await import('../js/update.js');
+  const real = globalThis.fetch;
+  globalThis.fetch = (u, o = {}) => new Promise((_, no) => o.signal?.addEventListener('abort', () => no(new Error('aborted'))));  // never answers
+  const t0 = Date.now();
+  let reloaded = false;
+  await applyUpdate(sw, { reload: () => { reloaded = true; }, ms: 200 });
+  eq('a hanging download still ends in a reload', [reloaded, Date.now() - t0 < 3000], [true, true]);
+  let err = null;
+  try { await _test.fetchLimited('sw.js', {}, 200); } catch (e) { err = e.message; }
+  eq('a hanging check gives up', err, 'timeout');
+  globalThis.fetch = real;
+}
+// --- no built-in browser dialogs (iOS repaints the status bar white after them) ---------------
+{
+  const files = fs.readdirSync(new URL('../js', import.meta.url), { recursive: true }).filter((f) => f.endsWith('.js'));
+  const hits = files.filter((f) => /(^|[^.\w])(confirm|prompt|alert)\s*\(/m.test(
+    fs.readFileSync(new URL(`../js/${f}`, import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '')));
+  eq('no confirm()/prompt()/alert() in the app', hits, []);
+}
 if (fails) { console.error(`\n${fails} check(s) failed`); process.exit(1); }
 console.log('✓ All version checks passed');

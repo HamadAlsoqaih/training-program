@@ -4,6 +4,11 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.5.1 — Plan sync
+
+- With hub sync on, the app now sends its weekly plan in its own request, separate from sessions: sessions per week (the optional volleyball day counts, so weeks 1–2 = 4, weeks 3–12 = 5, prep week = 4) and the current week.
+- It is sent only when the plan changes. If the hub refuses the plan, sessions still sync.
+
 ## 3.5.0 — Holds keep their time
 
 - **Every hold set saves its seconds.** When the timer runs out, the full time

@@ -8,8 +8,18 @@ globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), se
 const calls = [];
 let reply = () => ({ status: 200, body: { ok: true } });
 let release = () => {};
+// plan-only requests (no sessions) are kept apart, answered by planReply
+const planCalls = [];
+let planReply = () => ({ status: 200, body: { ok: true } });
 globalThis.fetch = async (url, opts = {}) => {
-  calls.push({ url, ...opts, json: opts.body ? JSON.parse(opts.body) : null });
+  const json = opts.body ? JSON.parse(opts.body) : null;
+  if (json?.plan && !json.sessions.length && !json.deleted_external_ids?.length) {
+    planCalls.push({ url, ...opts, json });
+    const r = planReply();
+    if (r instanceof Error) throw r;
+    return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => r.body };
+  }
+  calls.push({ url, ...opts, json });
   const r = reply(calls.at(-1));
   if (r instanceof Error) throw r;
   if (r === 'hang') return new Promise((res) => { release = () => res({ ok: true, status: 200, json: async () => ({}) }); });
@@ -275,6 +285,51 @@ eq('hub address forms', [sync.endpointOf('hub.example.test'), sync.endpointOf('h
   store.update((st) => { st.programs.rz.days.w3d1.elapsedMs = 55 * 60e3; });
   await sync.syncNow({ force: true });
   eq('a changed end time is resent', [calls.length - n0, calls.at(-1).json.sessions[0]?.ended_at], [1, isoT(T + 55 * 60e3)]);
+}
+
+// --- 13. the weekly plan ------------------------------------------------------------------------
+{
+  load({ w3d1: W3D1 });
+  mem.delete(sync.SYNC_KEY);
+  sync.saveSyncSettings({ url: 'hub.example.test', key: 'pfh_p', on: true });
+  reply = () => ({ status: 200, body: { ok: true } });
+  planReply = () => ({ status: 200, body: { ok: true } });
+  planCalls.length = 0;
+  const n0 = calls.length;
+  await sync.syncNow({ force: true });
+  const plan = planCalls.at(-1)?.json.plan;
+  eq('sessions first, then the plan in its own request', [calls.length - n0, planCalls.length, planCalls[0]?.json.sessions, calls.at(-1).json.plan], [1, 1, [], undefined]);
+  eq('weeks 1–2 = 4, weeks 3–12 = 5 (volleyball counts)', plan.weeks.map((w) => `${w.week}:${w.sessions}`).join(' '),
+    '1:4 2:4 3:5 4:5 5:5 6:5 7:5 8:5 9:5 10:5 11:5 12:5');
+  eq('current week', plan.current_week, 3);
+  eq('plan request has its own key and the sync key', [planCalls[0].headers['Idempotency-Key'] !== calls.at(-1).headers['Idempotency-Key'], planCalls[0].headers.Authorization], [true, 'Bearer pfh_p']);
+  eq('fits the hub\'s rules', plan.weeks.every((w) => Number.isInteger(w.week) && w.week >= 0 && w.week <= 520 && Number.isInteger(w.sessions) && w.sessions >= 0 && w.sessions <= 14) && plan.weeks.length >= 1 && plan.weeks.length <= 520, true);
+  await sync.syncNow({ force: true });
+  eq('unchanged plan isn\'t sent again', planCalls.length, 1);
+  // a plan the hub refuses never blocks sessions
+  store.update((st) => { st.programs.rz.setup.prepWeeks = 1; });      // plan changes (week 0 added)
+  planReply = () => ({ status: 422, body: { ok: false } });
+  await sync.syncNow({ force: true });
+  eq('prep week 0 = week 1', planCalls.at(-1).json.plan.weeks[0], { week: 0, sessions: 4 });
+  const p0 = planCalls.length;
+  store.update((st) => { st.programs.rz.days.w3d1.note = 'after refused plan'; });
+  await sync.syncNow({ force: true });
+  eq('refused plan: sessions still go, plan not retried', [calls.at(-1).json.sessions[0]?.notes, planCalls.length - p0], ['after refused plan', 0]);
+  // offline: the plan is retried with the same key
+  store.update((st) => { st.programs.rz.setup.prepWeeks = 0; });
+  planReply = () => new Error('offline');
+  await sync.syncNow({ force: true });
+  const k1 = planCalls.at(-1).headers['Idempotency-Key'];
+  planReply = () => ({ status: 200, body: { ok: true } });
+  await sync.syncNow({ force: true });
+  eq('plan retried with the same key, then done', [planCalls.at(-1).headers['Idempotency-Key'] === k1, sync.readSync().pending, sync.readSync().sentPlan != null], [true, null, true]);
+  // sync off → no plan either
+  sync.saveSyncSettings({ on: false });
+  const p1 = planCalls.length;
+  store.update((st) => { st.programs.rz.setup.prepWeeks = 2; });
+  await sync.syncNow({ force: true });
+  eq('sync off: no plan sent', planCalls.length - p1, 0);
+  eq('no current_week once the program is over', 'current_week' in sync.buildPlan('rz', new Date(Date.now() + 400 * DAY)), false);
 }
 
 if (fails) { console.error(`\n${fails} check(s) failed`); process.exit(1); }

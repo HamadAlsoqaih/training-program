@@ -22,7 +22,7 @@ import * as store from './state.js';
 import { PROGRAM_LIST } from './registry.js';
 import { EX, displayName } from './exercises.js';
 import { historyIndex, repsOf, NAMED, nameKey } from './completion.js';
-import { loggedDateFor, isDayPast, toISO } from './schedule.js';
+import { loggedDateFor, isDayPast, toISO, todaySlot, prepWeeks } from './schedule.js';
 
 export const SYNC_KEY = 't15.sync.v1';
 const ENDPOINT = '/api/ingest/training';
@@ -211,6 +211,28 @@ export function buildSessions() {
   }
   return out;
 }
+// --- the weekly plan ---------------------------------------------------------------
+// Sessions per program week, so the hub's weekly target matches the program.
+// Every training day counts, optional ones too (the volleyball day): Re:Zero
+// is 4 a week in weeks 1–2 and 5 from week 3. Prep weeks (week 0) copy week 1.
+// Deload and repeat weeks keep their week's number and its sessions.
+export function buildPlan(pid = store.activePid(), now = new Date()) {
+  const program = PROGRAM_LIST.find((p) => p.id === pid);
+  const bucket = store.prog(pid);
+  if (!program || !bucket?.started) return null;
+  const count = (w) => (program.buildWeek(w) || []).filter((d) => d.kind !== 'off').length;
+  const weeks = [];
+  if (prepWeeks(pid) > 0) weeks.push({ week: 0, sessions: Math.min(14, count(1)) });
+  for (let w = 1; w <= Math.min(program.weeks || 0, 520); w++) weeks.push({ week: w, sessions: Math.min(14, count(w)) });
+  if (!weeks.length) return null;
+  const plan = { weeks };
+  const slot = todaySlot(pid, now);
+  if (slot.state === 'active') {
+    plan.current_week = slot.prep ? 0 : slot.deload ? slot.deload.block.week : Math.floor(slot.index / 7) + 1;
+  }
+  return plan;
+}
+
 // --- sending ----------------------------------------------------------------------
 const uuid = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID()
   : 'tp-' + Array.from({ length: 4 }, () => Math.random().toString(16).slice(2, 10)).join('-'));
@@ -230,7 +252,16 @@ function nextBatch(s) {
   const sentN = Object.keys(s.sent).length;
   if ((dels.length >= 2 && dels.length === sentN) || (dels.length > 3 && dels.length > sentN / 2)) dels = [];
   dels = dels.slice(0, 100);
-  if (!changed.length && !dels.length) return null;
+  if (!changed.length && !dels.length) {
+    // Sessions all there: the weekly plan, in a request of its own, so a plan
+    // the hub can't take never holds up your sessions.
+    const plan = buildPlan();
+    if (!plan) return null;
+    const ph = hash(JSON.stringify(plan));
+    if (s.sentPlan === ph || s.rejectedPlan === ph) return null;
+    return { idem: uuid(), body: JSON.stringify({ schema_version: 1, source: 'training-program', sessions: [], plan }),
+      ids: {}, dels: [], plan: ph, attempts: 0, nextAt: 0 };
+  }
   const take = changed.slice(0, Math.max(1, Math.min(BATCH, s.maxBatch || BATCH)));
   let body;
   for (;;) {
@@ -288,6 +319,7 @@ export async function syncNow({ force = false } = {}) {
       if (res && res.ok) {
         patchSync((x) => {
           for (const [ext, h] of Object.entries(p.ids)) { x.sent[ext] = h; delete x.rejected[ext]; }
+          if (p.plan) { x.sentPlan = p.plan; delete x.rejectedPlan; }
           for (const ext of p.dels) delete x.sent[ext];
           x.pending = null;
           x.maxBatch = Math.min(BATCH, (x.maxBatch || BATCH) * 2);
@@ -312,6 +344,7 @@ export async function syncNow({ force = false } = {}) {
         }
         patchSync((x) => {
           for (const [ext, h] of Object.entries(p.ids)) x.rejected[ext] = h;
+          if (p.plan) x.rejectedPlan = p.plan;
           for (const ext of p.dels) delete x.sent[ext];
           x.pending = null;
         });

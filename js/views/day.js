@@ -615,7 +615,8 @@ function exerciseCard(ctx, entry, pos, count) {
   const done = exerciseDone(pid, dayId, entry);
   const isCurrent = key === ctx.currentKey && !entry.skipped;
   const f = fieldsFor(pid, dayId, entry);
-  const inputs = hasInputs(f);
+  // a timed exercise (a hold) has a seconds box on each set
+  const inputs = hasInputs(f) || sch.t === 'time';
   const rec = store.day(dayId, pid);
   const exRec = rec?.ex?.[key];
   const alt = exRec?.alt || '';
@@ -792,13 +793,18 @@ function exerciseCard(ctx, entry, pos, count) {
           unlockAudio();
           startCountdown({
             label: ex.name, secs: effSecs, kind: 'hold',
-            // a timed exercise logs its next set when the hold ends; a timer you
+            // a timed exercise logs its next set, with the seconds held, when the
+            // hold ends — or when you stop it after at least 3 s; a timer you
             // added to a rep exercise just counts down
-            onDone: sch.t !== 'time' ? null : () => {
+            onStop: sch.t !== 'time' ? null : (held) => { if (held >= 3) logHold(held); },
+            onDone: sch.t !== 'time' ? null : (held) => logHold(held || effSecs),
+          });
+          function logHold(held) {
+            {
               const cur = store.day(dayId, pid)?.ex?.[key]?.sets || [];
               for (let i = 0; i < entry.sets; i++) {
                 if (!cur[i]?.done && !cur[i]?.skipped) {
-                  const { dayJustCompleted } = toggleSet(pid, dayId, entry, i);
+                  const { dayJustCompleted } = toggleSet(pid, dayId, entry, i, { secs: held });
                   const r = restAfterSet(pid, dayId, entry);
                   if (r > 0 && store.get().settings.autoRest && !dayJustCompleted) {
                     startCountdown({ label: restLabel(pid, dayId), secs: r, kind: 'rest' });
@@ -808,8 +814,8 @@ function exerciseCard(ctx, entry, pos, count) {
                 }
               }
               afterChange(ctx, key);
-            },
-          });
+            }
+          }
         },
       }, `▶ ${fmtSecs(effSecs)} timer`),
       h('button', {
@@ -1013,7 +1019,10 @@ function setRow(ctx, entry, i, last, f, bump, editing, deloadRef) {
   const { pid, dayId, rerender } = ctx;
   const { key, sch, item } = entry;
   const ex = EX[item.ex];
-  const inputs = hasInputs(f);
+  const timed = sch.t === 'time';
+  const inputs = hasInputs(f) || timed;
+  // the hold's length: the timer you set for it, else the program's
+  const holdSecs = timed ? (store.get().settings.durOv?.[holdKey(item.ex, sch.secs)] ?? (sch.secs || f.secs || 30)) : null;
   const isWU = sch.t === 'wuws' && i < entry.wu;
   const st = store.day(dayId, pid)?.ex?.[key]?.sets?.[i];
   const ticked = !!st?.done;
@@ -1024,10 +1033,10 @@ function setRow(ctx, entry, i, last, f, bump, editing, deloadRef) {
 
   // only a set that existed last time has a previous number; extra sets start blank
   const prevSet = last?.sets?.find((s2) => s2.i === i) ?? null;
-  let wIn = null, rIn = null, bIn = null;
+  let wIn = null, rIn = null, bIn = null, sIn = null;
 
   // only the fields on the card are written, so a hidden field keeps its old value
-  const readInputs = () => ({ weight: valOf(wIn), reps: valOf(rIn), box: valOf(bIn) });
+  const readInputs = () => ({ weight: valOf(wIn), reps: valOf(rIn), box: valOf(bIn), secs: valOf(sIn) });
   const saveLog = () => setLog(pid, dayId, entry, i, readInputs());
 
   // Hold a set to skip just that set — the whole-exercise skip stays on the
@@ -1041,11 +1050,13 @@ function setRow(ctx, entry, i, last, f, bump, editing, deloadRef) {
   // iPhone Safari doesn't blur a box when you tap a button, so a value typed
   // and then ticked never fired "change": save it (and carry it down) first.
   const flushTyped = () => {
-    for (const el of [wIn, bIn, rIn]) if (el?._dirty) el.dispatchEvent(new Event('change'));
+    for (const el of [wIn, bIn, rIn, sIn]) if (el?._dirty) el.dispatchEvent(new Event('change'));
   };
   const doTick = () => {
     flushTyped();
-    const { dayJustCompleted } = toggleSet(pid, dayId, entry, i, inputs ? readInputs() : {});
+    const extras = inputs ? readInputs() : {};
+    if (timed && extras.secs == null) extras.secs = holdSecs;   // ticked by hand: the hold's length
+    const { dayJustCompleted } = toggleSet(pid, dayId, entry, i, extras);
     const nowTicked = !ticked;
     // The first set you tick today starts the workout clock if you forgot to.
     const autoStarted = nowTicked && ctx.isToday && !store.get().session;
@@ -1111,7 +1122,7 @@ function setRow(ctx, entry, i, last, f, bump, editing, deloadRef) {
       if (boxes[j] && boxes[j] !== document.activeElement) boxes[j].value = v ?? '';
     }
   };
-  const many = [f.weight, f.reps, f.box].filter(Boolean).length > 2;   // no room for − / + on all three
+  const many = [f.weight, f.reps, f.box, timed].filter(Boolean).length > 2;   // no room for − / + on all three
   const stepper = (el, d, field) => h('button', {
     class: 'step', 'aria-label': d > 0 ? `more ${field}` : `less ${field}`,
     onclick: () => {
@@ -1139,6 +1150,10 @@ function setRow(ctx, entry, i, last, f, bump, editing, deloadRef) {
     else parts.push(bIn);
     parts.push(h('span', { class: 'unit' }, f.box === 'down' ? 'CM↓' : 'CM↑'));
   }
+  if (timed) {
+    sIn = numBox({ value: st?.secs, placeholder: String(holdSecs), decimal: false, onSave: saveLog });
+    parts.push(sIn, h('span', { class: 'unit' }, 'SEC'));
+  }
   if (f.reps) {
     rIn = numBox({ value: st?.reps, placeholder: sch.reps != null ? String(sch.reps) : 'reps', decimal: false, onSave: saveLog });
     parts.push(rIn, h('span', { class: 'unit' }, 'REPS'));
@@ -1154,9 +1169,10 @@ function setRow(ctx, entry, i, last, f, bump, editing, deloadRef) {
 
   // last-session line: what you actually did on this set last time —
   // from ANY program, labelled when it came from a different one.
-  if (prevSet && (prevSet.weight != null || prevSet.reps != null || prevSet.box != null)) {
+  if (prevSet && (prevSet.weight != null || prevSet.reps != null || prevSet.box != null || prevSet.secs != null)) {
     const reps = prevSet.reps ?? (prevSet.done ? last.defReps : null);
     const bits = [];
+    if (prevSet.secs != null) bits.push(`${prevSet.secs} s`);
     if (prevSet.weight != null) bits.push(`${prevSet.weight} kg`);
     if (reps != null) bits.push(`× ${reps}`);
     if (prevSet.box != null) bits.push(`box ${prevSet.box} cm`);

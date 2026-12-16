@@ -63,6 +63,7 @@ export function historySheet(exId, mode, name) {
       const wuTag = entry.wu > 0 && s.i < entry.wu ? 'WU ' : '';
       const reps = s.reps ?? (s.done ? entry.defReps : null);
       const bits = [];
+      if (s.secs != null) bits.push(`${s.secs} s`);
       if (s.weight != null) bits.push(`${s.weight}kg`);
       if (reps != null) bits.push(`× ${reps}`);
       if (s.box != null) bits.push(`box ${s.box}cm`);
@@ -96,6 +97,10 @@ export function historySheet(exId, mode, name) {
   // box height: the best per session, in this exercise's direction
   const dir = boxDir(exId) || 'up';
   const bestB = bestBox(list, dir);
+  // holds: the longest one, and its trend when there are no weights or boxes
+  const holdOf = (e) => Math.max(0, ...e.sets.filter((s) => s.done && s.secs != null).map((s) => +s.secs));
+  const bestH = Math.max(0, ...list.map(holdOf)) || null;
+  const holds = list.map((e) => (holdOf(e) ? { x: e.t, y: holdOf(e) } : null)).filter(Boolean);
   const boxes = list.map((e) => {
     const b = e.sets.filter((s) => s.box != null && s.done).map((s) => +s.box);
     return b.length ? { x: e.t, y: dir === 'down' ? Math.min(...b) : Math.max(...b) } : null;
@@ -106,6 +111,7 @@ export function historySheet(exId, mode, name) {
       h('div', { class: 'grow' },
         h('div', { class: 'h2' }, ex.band ? displayName(exId, mode) : name ? `${ex.name} — ${name.trim()}` : ex.name),
         best != null ? h('div', { class: 'small dim' }, 'Best working weight: ', h('b', {}, `${best} kg`)) : null,
+        bestH != null ? h('div', { class: 'small dim' }, 'Longest hold: ', h('b', {}, `${bestH} s`)) : null,
         bestB != null ? h('div', { class: 'small dim' }, `Best box (${dir === 'down' ? 'lower' : 'higher'} is better): `, h('b', {}, `${bestB} cm`)) : null,
       ),
       hasVideo(exId)
@@ -114,7 +120,8 @@ export function historySheet(exId, mode, name) {
     ),
     ex.note ? h('div', { class: 'banner', style: 'font-weight:500' }, ex.note) : null,
     weights.length >= 2 ? h('div', { class: 'card chartwrap', html: lineChart(weights, { unit: 'kg' }) })
-      : boxes.length >= 2 ? h('div', { class: 'card chartwrap', html: lineChart(boxes, { unit: 'cm' }) }) : null,
+      : boxes.length >= 2 ? h('div', { class: 'card chartwrap', html: lineChart(boxes, { unit: 'cm' }) })
+      : holds.length >= 2 ? h('div', { class: 'card chartwrap', html: lineChart(holds, { unit: 's' }) }) : null,
     // a name typed on an "exercise of choice": fold it into another name
     name && NAMED.has(exId) && list.length ? h('button', {
       class: 'btn sm', style: 'margin-bottom:10px',

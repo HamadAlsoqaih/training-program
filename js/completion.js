@@ -629,6 +629,8 @@ export function completeSection(pid, dayId, entries, { includeOpt = false, weigh
         if (cur.done || cur.skipped) continue;  // logged or skipped: leave it exactly as it is
         const set = { ...cur, done: true, loggedAt: Date.now() };
         if (w && w[i] != null && (cur.weight == null || cur.weight === '')) set.weight = w[i];
+        // a hold ticked this way lasted its timer (yours, else the program's)
+        if (e.sch.t === 'time' && set.secs == null) set.secs = s.settings.durOv?.[`${e.item.ex}@${e.sch.secs}`] ?? e.sch.secs;
         ex.sets[i] = set;
       }
     }

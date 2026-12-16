@@ -393,6 +393,8 @@ const LIFTS = ['squat', 'leg_press', 'hip_thrust', 'nordics', 'leg_ext', 'ham_cu
 let liftSel = 'leg_press';
 
 // exercises with a logged box height get their own line, in cm
+// timed holds with a logged time get a line in seconds (longest hold per session)
+const HELD = () => Object.keys(EX).filter((id) => historyFor(id).some((e) => e.sets.some((x) => x.secs != null && x.done)));
 const BOXED = () => Object.keys(EX).filter((id) => boxDir(id) && historyFor(id).some((e) => e.sets.some((x) => x.box != null && x.done)));
 
 function liftCard(pid) {
@@ -402,12 +404,14 @@ function liftCard(pid) {
     ? [...namesFor(id), ''].filter((n) => hasW(historyFor(id, n))).map((n) => `${id}|${n}`)
     : hasW(historyFor(id)) ? [id] : []));
   const boxed = BOXED().map((id) => `box:${id}`);
-  const options = withData.length || boxed.length ? [...withData, ...boxed] : LIFTS;
+  const held = HELD().map((id) => `hold:${id}`);
+  const options = withData.length || boxed.length || held.length ? [...withData, ...boxed, ...held] : LIFTS;
   if (!options.includes(liftSel)) liftSel = options[0];
 
   const sel = h('select', { class: 'sel', style: 'height:40px;font-size:14px' },
     ...options.map((id) => h('option', { value: id, selected: id === liftSel },
       id.startsWith('box:') ? `${EX[id.slice(4)].name} — box (cm)`
+        : id.startsWith('hold:') ? `${EX[id.slice(5)].name} — hold (s)`
         : id.includes('|') ? `${EX[id.split('|')[0]].name}${id.split('|')[1] ? ` — ${id.split('|')[1]}` : ''}`
         : EX[id].name)));
   const chartBox = h('div', { class: 'chartwrap' });
@@ -424,6 +428,18 @@ function liftCard(pid) {
         : `<div class="chart-empty">Log box heights across 2+ sessions to see the trend (${dir === 'down' ? 'lower' : 'higher'} is better).</div>`;
       return;
     }
+    if (liftSel.startsWith('hold:')) {
+      const id = liftSel.slice(5);
+      const pts = historyFor(id).map((e) => {
+        const ss = e.sets.filter((x) => x.secs != null && x.done).map((x) => +x.secs);
+        if (!ss.length) return null;
+        const v = Math.max(...ss);
+        return { x: e.t, y: v, label: `${e.index == null ? '' : labelOf(e.pid, e.dayId) + ': '}${v} s` };
+      }).filter(Boolean);
+      chartBox.innerHTML = pts.length >= 2 ? lineChart(pts, { unit: 's' })
+        : '<div class="chart-empty">Log this hold across 2+ sessions to see the trend (longest hold per session).</div>';
+      return;
+    }
     const [lid, lname] = liftSel.includes('|') ? liftSel.split('|') : [liftSel, undefined];
     const pts = historyFor(lid, lname).map((e) => {
       const ws = e.sets.filter((x) => x.weight != null).map((x) => +x.weight);
@@ -433,7 +449,7 @@ function liftCard(pid) {
       : '<div class="chart-empty">Log weights on this exercise across 2+ sessions to see the trend.</div>';
   };
   sel.addEventListener('change', () => { liftSel = sel.value; draw(); });
-  const histId = () => (liftSel.startsWith('box:') ? liftSel.slice(4) : liftSel.split('|')[0]);
+  const histId = () => (liftSel.startsWith('box:') ? liftSel.slice(4) : liftSel.startsWith('hold:') ? liftSel.slice(5) : liftSel.split('|')[0]);
   const histName = () => (liftSel.includes('|') ? liftSel.split('|')[1] : undefined);
   draw();
 

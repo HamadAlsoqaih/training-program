@@ -27,17 +27,21 @@ import { loggedDateFor, isDayPast, toISO } from './schedule.js';
 export const SYNC_KEY = 't15.sync.v1';
 const ENDPOINT = '/api/ingest/training';
 const MAX_SESSIONS = 100;           // contract: 0-100 per request
+// Each request stays small so the hub answers well inside the time limit, even
+// on the first big upload of your whole history.
+const BATCH = 10;
+const TIMEOUT = 45e3;
 const MAX_BYTES = 900 * 1024;       // contract: 1 MB body limit, with room to spare
 const BACKOFF = [5e3, 30e3, 120e3, 600e3, 1800e3];   // 5 s, 30 s, 2 min, 10 min, 30 min
 const DEBOUNCE = 8e3;               // after the last change, wait this long
-const LOCK_MS = 30e3;               // one copy of the app sends at a time
+const LOCK_MS = 60e3;               // one copy of the app sends at a time
 
 const DEFAULT = () => ({
   on: false, url: '', key: '',
   sent: {},          // external_id → hash of what the hub has
   rejected: {},      // external_id → hash the hub refused (422); resent only once it changes
   pending: null,     // { idem, body, ids: {ext: hash}, dels: [], attempts, nextAt }
-  maxBatch: MAX_SESSIONS,
+  maxBatch: BATCH,
   blockedKey: null,  // a key the hub refused (401/403): not used again until it changes
   status: { state: 'off', at: 0, msg: '' },
   lastOkAt: 0,
@@ -71,8 +75,9 @@ export function endpointOf(url) {
   try { parsed = new URL(u); } catch { return null; }
   // plain http only for a hub running on this computer
   if (parsed.protocol !== 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(parsed.hostname)) return null;
-  const path = parsed.pathname.replace(/\/+$/, '');
-  return `${parsed.origin}${path.endsWith(ENDPOINT) ? path : path + ENDPOINT}`;
+  // only the site counts: a trailing slash or any path pasted with it
+  // (…/api/mcp, …/settings) is dropped
+  return `${parsed.origin}${ENDPOINT}`;
 }
 
 // Settings: on/off, URL, key. Switching on needs both; changing the key lifts
@@ -170,9 +175,15 @@ export function buildSessions() {
     const exercises = list.map((e) => exerciseOf(e)).filter(Boolean).slice(0, 60);
     if (!exercises.length) continue;
     const ext = `tp:${e0.pid}:${run?.startedAt || 0}:${e0.dayId}`;
-    const date = current ? loggedDateFor(e0.dayId, e0.pid)
-      : rec.date ? null : new Date(rec.finishedAt || rec.startedAt || e0.at || e0.t || 0);
-    const local = rec.date || (date && date.getTime() > 0 ? toISO(date) : undefined);
+    // The day you actually trained, on this phone's clock — not the day the
+    // session was planned for. A 1 AM session still counts for the day before
+    // (the rollover hour, as everywhere in the app).
+    const firstLog = Math.min(...list.flatMap((e) => e.sets.map((x) => x.loggedAt || Infinity)));
+    const didAt = rec.startedAt > 0 ? rec.startedAt : Number.isFinite(firstLog) && firstLog > 0 ? firstLog : rec.finishedAt > 0 ? rec.finishedAt : 0;
+    const roll = (setup?.rolloverHour ?? 4) * 3600e3;
+    const planned = current ? loggedDateFor(e0.dayId, e0.pid) : null;
+    const local = didAt ? toISO(new Date(didAt - roll))
+      : rec.date || (planned && planned.getTime() > 0 ? toISO(planned) : undefined);
     const started = rec.startedAt > 0 ? rec.startedAt : 0;
     const ended = rec.finishedAt > 0 && rec.finishedAt >= started ? rec.finishedAt : 0;
     const program = PROGRAM_LIST.find((p) => p.id === e0.pid);
@@ -213,7 +224,7 @@ function nextBatch(s) {
   if ((dels.length >= 2 && dels.length === sentN) || (dels.length > 3 && dels.length > sentN / 2)) dels = [];
   dels = dels.slice(0, 100);
   if (!changed.length && !dels.length) return null;
-  const take = changed.slice(0, Math.max(1, s.maxBatch || MAX_SESSIONS));
+  const take = changed.slice(0, Math.max(1, Math.min(BATCH, s.maxBatch || BATCH)));
   let body;
   for (;;) {
     body = JSON.stringify({ schema_version: 1, source: 'training-program',
@@ -242,7 +253,11 @@ export async function syncNow({ force = false } = {}) {
   let sentBatches = 0;
   try {
     for (let guard = 0; guard < 50; guard++) {
-      s = patchSync((x) => { x.lock = Date.now() + LOCK_MS; });
+      s = patchSync((x) => {
+        x.lock = Date.now() + LOCK_MS;
+        // a request queued by an earlier version can be too big: send it in pieces
+        if (x.pending && Object.keys(x.pending.ids || {}).length > BATCH) x.pending = null;
+      });
       if (!s.pending) {
         const b = nextBatch(s);
         if (!b) { setStatus('ok'); return { ok: true, batches: sentBatches }; }
@@ -254,7 +269,7 @@ export async function syncNow({ force = false } = {}) {
       let res = null, err = null;
       try {
         const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const t = ctl ? setTimeout(() => ctl.abort(), 20e3) : null;
+        const t = ctl ? setTimeout(() => ctl.abort(), TIMEOUT) : null;
         res = await fetchFn(endpointOf(s.url), {
           method: 'POST',
           headers: { Authorization: `Bearer ${s.key}`, 'Content-Type': 'application/json', 'Idempotency-Key': p.idem },
@@ -268,7 +283,7 @@ export async function syncNow({ force = false } = {}) {
           for (const [ext, h] of Object.entries(p.ids)) { x.sent[ext] = h; delete x.rejected[ext]; }
           for (const ext of p.dels) delete x.sent[ext];
           x.pending = null;
-          x.maxBatch = Math.min(MAX_SESSIONS, (x.maxBatch || MAX_SESSIONS) * 2);
+          x.maxBatch = Math.min(BATCH, (x.maxBatch || BATCH) * 2);
         });
         sentBatches++;
         continue;
@@ -299,8 +314,20 @@ export async function syncNow({ force = false } = {}) {
       // network error, timeout, 408, 429, 5xx: same request again later
       const attempts = (p.attempts || 0) + 1;
       const wait = BACKOFF[Math.min(attempts - 1, BACKOFF.length - 1)];
-      patchSync((x) => { if (x.pending) { x.pending.attempts = attempts; x.pending.nextAt = Date.now() + wait; } });
-      setStatus('retry', err ? 'Offline — will retry' : `Hub error ${code} — will retry`);
+      // A request that keeps failing may simply be too big to finish in time:
+      // after two tries with the same key, send it in smaller pieces (each a
+      // new request with its own key — the hub matches sessions by id, so
+      // nothing is doubled).
+      const split = attempts >= 2 && n > 1;
+      patchSync((x) => {
+        if (split) { x.pending = null; x.maxBatch = Math.max(1, Math.floor(n / 2)); return; }
+        if (x.pending) { x.pending.attempts = attempts; x.pending.nextAt = Date.now() + wait; }
+      });
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      setStatus('retry', offline ? 'Offline — will retry'
+        : err ? 'Couldn’t reach the hub — will retry'
+        : `Hub error ${code} — will retry`);
+      if (split) { schedule(5e3); return { retry: true, code, wait: 5e3, split: true }; }
       schedule(wait);
       return { retry: true, code, wait };
     }
@@ -328,13 +355,19 @@ export async function testSyncKey(url, key) {
   if (!ep) return { ok: false, msg: 'That hub address doesn’t look right (it needs https://).' };
   if (!String(key || '').trim()) return { ok: false, msg: 'Paste the sync key first.' };
   try {
-    const res = await fetch(ep, { headers: { Authorization: `Bearer ${String(key).trim()}` } });
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const t = ctl ? setTimeout(() => ctl.abort(), 20e3) : null;
+    const res = await fetch(ep, { method: 'GET', cache: 'no-store', headers: { Authorization: `Bearer ${String(key).trim()}` }, signal: ctl?.signal });
+    if (t) clearTimeout(t);
     if (res.ok) return { ok: true, msg: 'Key works.' };
     if (res.status === 401) return { ok: false, msg: 'The hub refused this key.' };
     if (res.status === 403) return { ok: false, msg: 'This key isn’t a Training key.' };
+    if (res.status === 404) return { ok: false, msg: `Nothing at ${ep} — check the hub address.` };
     return { ok: false, msg: `The hub answered ${res.status}.` };
-  } catch {
-    return { ok: false, msg: 'Couldn’t reach the hub (offline, wrong address, or the hub doesn’t allow this app’s site).' };
+  } catch (e) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ok: false, msg: 'This phone is offline.' };
+    if (e?.name === 'AbortError') return { ok: false, msg: 'The hub didn’t answer in 20 s. Try again.' };
+    return { ok: false, msg: `Couldn’t reach ${new URL(ep).host}. The address is wrong, or the hub doesn’t allow this app’s site (${typeof location !== 'undefined' ? location.origin : 'this site'}) yet.` };
   }
 }
 

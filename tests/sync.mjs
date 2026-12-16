@@ -7,11 +7,12 @@ const mem = new Map();
 globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
 const calls = [];
 let reply = () => ({ status: 200, body: { ok: true } });
+let release = () => {};
 globalThis.fetch = async (url, opts = {}) => {
   calls.push({ url, ...opts, json: opts.body ? JSON.parse(opts.body) : null });
   const r = reply(calls.at(-1));
   if (r instanceof Error) throw r;
-  if (r === 'hang') return new Promise(() => {});
+  if (r === 'hang') return new Promise((res) => { release = () => res({ ok: true, status: 200, json: async () => ({}) }); });
   return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => r.body };
 };
 const store = await import('../js/state.js');
@@ -169,7 +170,8 @@ const pend = sync.syncNow({ force: true });
 store.update((s) => { s.programs.rz.days.w3d2 = { status: 'done', ex: {} }; });   // logging carries on
 eq('logging works while a send hangs', store.day('w3d2', Z).status, 'done');
 eq('a second pass doesn\'t pile on', (await sync.syncNow({ force: true })).skipped, 'running');
-void pend;
+reply = () => ({ status: 200, body: { ok: true } });
+release(); await pend;
 const st = JSON.parse(mem.get('t15.state.v1'));
 eq('no sync fields in the training data', [JSON.stringify(st).includes('pfh_'), 'sync' in st, 'sync' in st.settings], [false, false, false]);
 eq('training data format unchanged (same top-level keys)', Object.keys(st).sort().join(), Object.keys(JSON.parse(trainingBefore)).sort().join());
@@ -177,6 +179,76 @@ eq('training data format unchanged (same top-level keys)', Object.keys(st).sort(
 // --- 10. addresses ------------------------------------------------------------------------------
 eq('hub address forms', [sync.endpointOf('hub.example.test'), sync.endpointOf('https://hub.example.test/'), sync.endpointOf('https://hub.example.test/api/ingest/training'), sync.endpointOf('http://hub.example.test'), sync.endpointOf('http://localhost:3000')],
   ['https://hub.example.test/api/ingest/training', 'https://hub.example.test/api/ingest/training', 'https://hub.example.test/api/ingest/training', null, 'http://localhost:3000/api/ingest/training']);
+
+// --- 11. round 7: dates, addresses, batch size, stuck big requests ------------------------
+{
+  const hr = 3600e3;
+  // trained today at 20:00, though the session is planned for week 3 day 7 (two days ahead)
+  const at = noon(0).getTime() + 8 * hr;
+  load({ w3d7: { status: 'done', startedAt: at, finishedAt: at + hr, ex: { s0i0: { sets: [S(0, null)] } } } });
+  mem.delete(sync.SYNC_KEY);
+  sync.saveSyncSettings({ url: 'https://hub.example.test/', key: 'pfh_d', on: true });
+  reply = () => ({ status: 200, body: { ok: true } });
+  await sync.syncNow({ force: true });
+  const sx = calls.at(-1).json.sessions.find((x) => x.external_id.endsWith(':w3d7'));
+  eq('local_date = the day it was done, not the planned day', [sx.local_date, sched.toISO(sched.dateForId('w3d7', Z)) !== sx.local_date], [sched.toISO(noon(0)), true]);
+  eq('trailing slash → one clean address', calls.at(-1).url, 'https://hub.example.test/api/ingest/training');
+  eq('a pasted path is dropped', [sync.endpointOf('https://hub.example.test/api/mcp'), sync.endpointOf('hub.example.test/settings/')],
+    ['https://hub.example.test/api/ingest/training', 'https://hub.example.test/api/ingest/training']);
+  // 1 AM counts for the day before (rollover 4 AM)
+  load({ w3d7: { status: 'done', startedAt: noon(0).getTime() - 11 * hr, ex: { s0i0: { sets: [S(0, null)] } } } });
+  store.update((st) => { st.programs.rz.setup.rolloverHour = 4; });
+  await sync.syncNow({ force: true });
+  eq('1 AM session belongs to the day before', calls.at(-1).json.sessions[0].local_date, sched.toISO(noon(-1)));
+
+  // a big history goes in small requests
+  const days = {};
+  for (let w = 1; w <= 2; w++) for (const d of [1, 4]) days[`w${w}d${d}`] = { status: 'done', ex: { s2i0: { sets: [S(20 + w, 10)] } } };
+  for (let w = 1; w <= 2; w++) for (const d of [3, 7]) days[`w${w}d${d}`] = { status: 'done', ex: { s0i0: { sets: [S(0, null)] } } };
+  for (const d of [1, 3, 4]) days[`w3d${d}`] = { status: 'done', ex: { s0i0: { sets: [S(0, null)] } } };
+  days.w2d2 = { status: 'done', ex: { s0i0: { sets: [S(0, null)] } } };
+  days.w1d2 = { status: 'done', ex: { s0i0: { sets: [S(0, null)] } } };
+  days.w1d5 = { status: 'done', ex: { s0i0: { sets: [S(0, null)] } } };
+  load(days);
+  mem.delete(sync.SYNC_KEY);
+  sync.saveSyncSettings({ url: 'hub.example.test', key: 'pfh_b', on: true });
+  const total = sync.buildSessions().size;
+  let n0 = calls.length;
+  await sync.syncNow({ force: true });
+  const sizes = calls.slice(n0).map((c) => c.json.sessions.length);
+  eq('history goes in requests of at most 10', [total > 10, Math.max(...sizes) <= 10, sizes.reduce((a, b) => a + b, 0)], [true, true, total]);
+
+  // a request that keeps failing is split after two tries
+  store.update((st) => { for (const id of Object.keys(st.programs.rz.days)) st.programs.rz.days[id].note = 'x'; });
+  reply = () => new Error('timeout');
+  n0 = calls.length;
+  await sync.syncNow({ force: true });
+  await sync.syncNow({ force: true });
+  eq('after two failures the request is split', [calls.slice(n0).map((c) => c.json.sessions.length), sync.readSync().pending, sync.readSync().maxBatch], [[10, 10], null, 5]);
+  reply = () => ({ status: 200, body: { ok: true } });
+  await sync.syncNow({ force: true });
+  eq('then everything goes, in smaller pieces', [sync.waitingCount(), sync.readSync().status.state], [0, 'ok']);
+
+  // an oversized request queued by the earlier version is sent in pieces
+  store.update((st) => { for (const id of Object.keys(st.programs.rz.days)) st.programs.rz.days[id].note = 'y'; });
+  const old = sync.readSync();
+  const all = [...sync.buildSessions().values()];
+  old.pending = { idem: 'old-key-123', body: JSON.stringify({ schema_version: 1, sessions: all }), ids: Object.fromEntries(all.map((x) => [x.external_id, 'h'])), dels: [], attempts: 3, nextAt: 0 };
+  old.maxBatch = 100;
+  mem.set(sync.SYNC_KEY, JSON.stringify(old));
+  n0 = calls.length;
+  await sync.syncNow({ force: true });
+  eq('old big queued request → small pieces, all sent', [calls.slice(n0).every((c) => c.json.sessions.length <= 10 && c.headers['Idempotency-Key'] !== 'old-key-123'), sync.waitingCount()], [true, 0]);
+
+  // Test key
+  reply = (c) => ({ status: c.method === 'GET' ? 404 : 200, body: {} });
+  eq('Test key: 404 names the address', (await sync.testSyncKey('hub.example.test/', 'pfh_t')).msg.includes('https://hub.example.test/api/ingest/training'), true);
+  reply = () => new Error('cors');
+  eq('Test key: blocked request says which site', /Couldn’t reach hub\.example\.test/.test((await sync.testSyncKey('hub.example.test', 'pfh_t')).msg), true);
+  reply = (c) => ({ status: 200, body: { ok: true } });
+  const tk = await sync.testSyncKey('https://hub.example.test/', 'pfh_t');
+  eq('Test key: GET to the clean address with the key', [tk.ok, calls.at(-1).method, calls.at(-1).url, calls.at(-1).headers.Authorization], [true, 'GET', 'https://hub.example.test/api/ingest/training', 'Bearer pfh_t']);
+}
 
 if (fails) { console.error(`\n${fails} check(s) failed`); process.exit(1); }
 console.log('✓ All sync checks passed');

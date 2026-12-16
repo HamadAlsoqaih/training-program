@@ -7,7 +7,7 @@
 //   noteSheet / skipSheet / summarySheet / whereAmISheet / daySwapSheet
 //   programNotesSheet nutrition + program notes
 // ============================================================================
-import { h, toast } from '../util.js';
+import { h, toast, ask, askText } from '../util.js';
 import {
   EX, ytUrl, hasVideo, displayName, getDay, fmtSecs, schemeLabel,
   nutritionFor, notesFor, getProgram, phaseOf, getWeek,
@@ -125,9 +125,9 @@ export function historySheet(exId, mode, name) {
     // a name typed on an "exercise of choice": fold it into another name
     name && NAMED.has(exId) && list.length ? h('button', {
       class: 'btn sm', style: 'margin-bottom:10px',
-      onclick: () => {
+      onclick: async () => {
         const others = namesFor(exId).filter((n) => nameKey(n) !== nameKey(name));
-        const to = prompt(`Rename “${name.trim()}” everywhere it was logged.${others.length ? `\nTo merge it into another, type that name: ${others.join(', ')}` : ''}`, name.trim());
+        const to = await askText(`Rename “${name.trim()}” everywhere it was logged.${others.length ? `\nTo merge it into another, type that name: ${others.join(', ')}` : ''}`, name.trim(), { ok: 'Rename' });
         if (to == null || !to.trim() || nameKey(to) === nameKey(name)) return;
         const n = renameEverywhere(exId, name, to);
         toast(n ? `Renamed ${n} logged session${n === 1 ? '' : 's'} to “${to.trim()}”` : 'Nothing to rename');
@@ -644,8 +644,8 @@ export function deloadSheet(pid, rerender) {
           h('div', { class: 'grow small' }, `Week ${b.week} · from ${d ? fmtDate(d) : '—'}`),
           h('button', {
             class: 'btn sm',
-            onclick: () => {
-              if (!confirm('Remove this deload? Every later day moves a week earlier. Anything you logged on it stays in your history.')) return;
+            onclick: async () => {
+              if (!await ask('Remove this deload? Every later day moves a week earlier. Anything you logged on it stays in your history.', { ok: 'Remove', danger: true })) return;
               removeDeload(pid, b.id);
               closeSheet(); toast('Deload removed'); rerender?.();
             },

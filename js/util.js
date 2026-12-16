@@ -28,6 +28,36 @@ export function toast(msg, ms = 2400) {
   setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; setTimeout(() => t.remove(), 320); }, ms);
 }
 
+// In-app replacements for the browser's confirm() and prompt(). iOS home-screen
+// apps can repaint the status bar white after a built-in dialog closes, so the
+// app never opens one. Both resolve when the user answers.
+function dialog(message, { ok = 'OK', cancel = 'Cancel', danger = false, input = null } = {}) {
+  return new Promise((resolve) => {
+    const field = input == null ? null
+      : h('input', { class: 'txt', style: 'height:44px;margin-top:12px', value: input, autocomplete: 'off' });
+    const done = (yes) => {
+      backdrop.remove();
+      document.removeEventListener('keydown', onKey);
+      resolve(field ? (yes ? field.value : null) : yes);
+    };
+    const onKey = (e) => { if (e.key === 'Escape') done(false); else if (e.key === 'Enter' && field) done(true); };
+    const box = h('div', { class: 'ask', role: 'dialog', 'aria-modal': 'true' },
+      h('div', { class: 'ask-msg' }, message),
+      field,
+      h('div', { class: 'row', style: 'gap:8px;margin-top:16px' },
+        h('button', { class: 'btn grow', onclick: () => done(false) }, cancel),
+        h('button', { class: `btn grow ${danger ? 'danger' : 'primary'}`, onclick: () => done(true) }, ok)));
+    const backdrop = h('div', { class: 'ask-backdrop', onclick: (e) => { if (e.target === backdrop) done(false); } }, box);
+    document.addEventListener('keydown', onKey);
+    document.body.append(backdrop);
+    (field || box.querySelector('.btn.primary, .btn.danger'))?.focus?.();
+  });
+}
+// true / false
+export const ask = (message, opts) => dialog(message, opts);
+// the typed text, or null when cancelled
+export const askText = (message, value = '', opts = {}) => dialog(message, { ...opts, input: String(value ?? '') });
+
 export function svgRing(pct, size, stroke, color, track = 'var(--line)') {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;

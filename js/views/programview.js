@@ -2,7 +2,7 @@
 // programview.js — the browsing hierarchy:
 //   Programs  →  Program (start / continue + phases)  →  Phase  →  Week  →  Day
 // ============================================================================
-import { h, svgRing, toast } from '../util.js';
+import { h, svgRing, toast, ask } from '../util.js';
 import { VISIBLE_PROGRAMS, getProgram, getWeek, totalWeeks, getDay } from '../program.js';
 import { weekProgress, dayProgress, startWeekChoices, repeatPlanForWeek } from '../completion.js';
 import * as store from '../state.js';
@@ -103,8 +103,8 @@ export function renderProgram(pid, rerender) {
   } else {
     container.append(h('button', {
       class: 'btn block', style: 'min-height:54px',
-      onclick: () => {
-        if (!confirm(`Make "${program.name}" your active program? The Today tab will follow this program. Nothing is deleted.`)) return;
+      onclick: async () => {
+        if (!await ask(`Make "${program.name}" your active program? The Today tab will follow this program. Nothing is deleted.`, { ok: 'Make active' })) return;
         store.setActiveProgram(pid);
         toast(`${program.name} is now active`);
         location.hash = '#/today';

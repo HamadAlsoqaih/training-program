@@ -9,7 +9,7 @@
 //  * cards use CSS content-visibility, so a 25-exercise day only paints what
 //    is actually on screen.
 // ============================================================================
-import { h, toast } from '../util.js';
+import { h, toast, ask } from '../util.js';
 import {
   EX, getDay, getWeek, schemeLabel, fmtSecs, ytUrl, hasVideo, displayName, totalDays,
   getProgram, VISIBLE_PROGRAMS,
@@ -220,8 +220,8 @@ export function renderDay(pid, dayId, rerender) {
     }, organize ? '✓ Done organizing' : '↕ Organize day'),
     hasCustomPlan(pid, dayId) ? h('button', {
       class: 'btn sm',
-      onclick: () => {
-        if (!confirm('Reset this day back to the program\'s original layout and prescription?')) return;
+      onclick: async () => {
+        if (!await ask('Reset this day back to the program\'s original layout and prescription?', { ok: 'Reset', danger: true })) return;
         resetDayPlan(pid, dayId); toast('Day reset'); rerender({ keepScroll: true });
       },
     }, '↺ Reset') : null,
@@ -404,8 +404,8 @@ export function renderProgramGate(pid, status, rerender) {
   if (before) {
     wrap.append(h('button', {
       class: 'btn primary block', style: 'min-height:52px',
-      onclick: () => {
-        if (!confirm(`Start ${program.name} today instead of ${fmtDate(status.startDate)}?`)) return;
+      onclick: async () => {
+        if (!await ask(`Start ${program.name} today instead of ${fmtDate(status.startDate)}?`, { ok: 'Start today' })) return;
         store.update((s) => {
           const setup = s.programs[pid].setup;
           setup.anchorDate = toISO(realToday(pid));
@@ -736,12 +736,12 @@ function exerciseCard(ctx, entry, pos, count) {
     // names typed before: tap one, or type a new one
     const names = namesFor(item.ex);
     const listId = `names-${item.ex}`;
-    const save = (v) => {
+    const save = async (v) => {
       let val = v.trim().replace(/\s+/g, ' ');
       if (val === alt) return;
       // almost a name you used before? A typo would start a separate history.
       const near = similarName(item.ex, val);
-      if (near && confirm(`“${val}” looks like “${near}”, which you logged before. Use “${near}”?\n\nCancel keeps “${val}” as a separate exercise.`)) {
+      if (near && await ask(`“${val}” looks like “${near}”, which you logged before. Use “${near}”?\n\n“Keep” saves “${val}” as a separate exercise.`, { ok: `Use “${near}”`, cancel: 'Keep' })) {
         val = near;
         nameIn.value = near;
       }
@@ -1505,8 +1505,8 @@ function footerButtons(pid, dayId, rec, prog, rerender) {
     const title = (getDay(pid, movable)?.title?.split(' → ')[0] || 'the session').replace(' (optional)', '');
     wrap.append(h('button', {
       class: 'btn sm grow',
-      onclick: () => {
-        if (!confirm(`Do ${title} on this day instead of resting? The two days swap, for this week only.`)) return;
+      onclick: async () => {
+        if (!await ask(`Do ${title} on this day instead of resting? The two days swap, for this week only.`, { ok: 'Swap' })) return;
         const id = moveOptionalHere(pid, dayId);
         toast(`${title} moved here`);
         location.hash = `#/day/${pid}/${id}`;
@@ -1521,8 +1521,8 @@ function footerButtons(pid, dayId, rec, prog, rerender) {
     if (!deloadHasWork(pid, blk)) {
       wrap.append(h('button', {
         class: 'btn sm grow',
-        onclick: () => {
-          if (!confirm(`Remove the repeat of Week ${blk.week}? Everything after it moves back a week.`)) return;
+        onclick: async () => {
+          if (!await ask(`Remove the repeat of Week ${blk.week}? Everything after it moves back a week.`, { ok: 'Remove', danger: true })) return;
           removeDeload(pid, dl.block);
           toast('Repeat removed');
           location.hash = '#/today';
@@ -1533,8 +1533,8 @@ function footerButtons(pid, dayId, rec, prog, rerender) {
   } else if (dl) {
     wrap.append(h('button', {
       class: 'btn sm grow',
-      onclick: () => {
-        if (!confirm('Remove this deload week? Every later day moves a week earlier. Anything you logged on it stays in your history.')) return;
+      onclick: async () => {
+        if (!await ask('Remove this deload week? Every later day moves a week earlier. Anything you logged on it stays in your history.', { ok: 'Remove', danger: true })) return;
         removeDeload(pid, dl.block);
         toast('Deload removed');
         location.hash = '#/today';

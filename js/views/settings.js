@@ -6,7 +6,7 @@
 //   renderSettings()   — active program, appearance (accent colour), schedule,
 //                        workout behaviour, reminders, data.
 // ============================================================================
-import { h, toast } from '../util.js';
+import { h, toast, ask } from '../util.js';
 import * as store from '../state.js';
 import { VERSION, checkForUpdate, applyUpdate } from '../update.js';
 import { readSync, saveSyncSettings, syncNow, testSyncKey, endpointOf, waitingCount, syncReady } from '../sync.js';
@@ -386,7 +386,7 @@ function updateCard() {
       toast(typeof navigator !== 'undefined' && navigator.onLine === false ? 'You’re offline — try again when you’re connected' : 'Couldn’t reach the server — try again', 3600);
       return;
     }
-    if (r.newer || confirm(`You have the latest version (${VERSION}).\n\nReload a fresh copy of the app anyway? Your data stays as it is.`)) {
+    if (r.newer || await ask(`You have the latest version (${VERSION}).\n\nReload a fresh copy of the app anyway? Your data stays as it is.`, { ok: 'Reload' })) {
       btn.textContent = r.newer ? `Updating to ${r.latest}…` : 'Reloading…';
       await applyUpdate(r.swText);
       return;
@@ -701,8 +701,8 @@ export function renderSettings(rerender) {
         'Edited hold/rest timers are remembered per exercise and reset automatically when the program itself progresses the duration.'),
       h('button', {
         class: 'btn sm block',
-        onclick: () => {
-          if (!confirm('Clear all saved timer/rest overrides and go back to the program’s values?')) return;
+        onclick: async () => {
+          if (!await ask('Clear all saved timer/rest overrides and go back to the program’s values?', { ok: 'Clear', danger: true })) return;
           store.update((st) => { st.settings.durOv = {}; st.settings.restOv = {}; });
           toast('Overrides cleared'); rerender();
         },
@@ -728,9 +728,9 @@ export function renderSettings(rerender) {
         fileIn),
       h('button', {
         class: 'btn danger block', style: 'margin-top:10px',
-        onclick: () => {
-          if (!confirm('Delete ALL progress, logs and settings for every program on this device?')) return;
-          if (!confirm('Really sure? This cannot be undone (unless you exported a backup).')) return;
+        onclick: async () => {
+          if (!await ask('Delete ALL progress, logs and settings for every program on this device?', { ok: 'Delete', danger: true })) return;
+          if (!await ask('Really sure? This cannot be undone (unless you exported a backup).', { ok: 'Delete everything', danger: true })) return;
           store.resetAll(); location.hash = '#/today'; location.reload();
         },
       }, 'Reset everything'),

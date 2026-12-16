@@ -4,6 +4,17 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## v25 — Check for updates
+
+- **Settings → 📲 App version** shows the version you're on, with a
+  **Check for updates** button. It asks the server for the newest version
+  and, if there is one, loads it: fresh files, the old offline copy cleared,
+  then a reload. Your training data isn't touched. On the latest version it
+  offers to reload a fresh copy anyway.
+- **Updates arrive properly:** a new version now downloads its files past the
+  browser's own cache. Before, it could store yesterday's files under the new
+  version, so a redeploy sometimes didn't reach the phone.
+
 ## v24 — Hub sync fixes, and Settings remembers where you were
 
 - **Dates:** a session is sent with the day you actually trained (on this

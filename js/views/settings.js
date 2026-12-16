@@ -8,6 +8,7 @@
 // ============================================================================
 import { h, toast } from '../util.js';
 import * as store from '../state.js';
+import { VERSION, checkForUpdate, applyUpdate } from '../update.js';
 import { readSync, saveSyncSettings, syncNow, testSyncKey, endpointOf, waitingCount, syncReady } from '../sync.js';
 import { seedBefore, clearEmptyDeloadsFrom, restartProgram, saveUsualWeek } from '../completion.js';
 import { VISIBLE_PROGRAMS, getProgram, getWeek, daySlotsFor } from '../program.js';
@@ -373,6 +374,31 @@ export function renderStart(pid, onDone, { restart = false } = {}) {
 // ---------------------------------------------------------------------------
 // Notifications card
 // ---------------------------------------------------------------------------
+// --- app version / check for updates ------------------------------------------------
+function updateCard() {
+  const btn = h('button', { class: 'btn block' }, 'Check for updates');
+  btn.onclick = async () => {
+    btn.disabled = true; btn.textContent = 'Checking…';
+    let r;
+    try { r = await checkForUpdate(); }
+    catch {
+      btn.disabled = false; btn.textContent = 'Check for updates';
+      toast(typeof navigator !== 'undefined' && navigator.onLine === false ? 'You’re offline — try again when you’re connected' : 'Couldn’t reach the server — try again', 3600);
+      return;
+    }
+    if (r.newer || confirm(`You have the latest version (${VERSION}).\n\nReload a fresh copy of the app anyway? Your data stays as it is.`)) {
+      btn.textContent = r.newer ? `Updating to ${r.latest}…` : 'Reloading…';
+      await applyUpdate(r.swText);
+      return;
+    }
+    btn.disabled = false; btn.textContent = 'Check for updates';
+  };
+  return h('div', { class: 'card' },
+    h('div', { class: 'h2', style: 'font-size:14px;margin-bottom:6px' }, '📲 App version'),
+    h('div', { class: 'tiny faint', style: 'margin-bottom:10px' }, `Version ${VERSION}. Updating loads the newest version from the server; your training data isn’t touched.`),
+    btn);
+}
+
 // --- one-way sync to the fitness hub (off by default) --------------------------
 function hubSyncCard(rerender) {
   const cfg = readSync();
@@ -659,6 +685,8 @@ export function renderSettings(rerender) {
     notificationsCard(rerender),
 
     hubSyncCard(rerender),
+
+    updateCard(),
 
     h('div', { class: 'card' },
       h('div', { class: 'h2', style: 'font-size:14px;margin-bottom:6px' }, '🦵 Squat variation (PT clearance)'),

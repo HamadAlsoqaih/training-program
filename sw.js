@@ -1,5 +1,5 @@
 // Service worker — cache-first app shell for full offline use.
-const CACHE = 't15-v33';
+const CACHE = 't15-v34';
 const ASSETS = [
   './',
   './index.html',
@@ -22,6 +22,8 @@ const ASSETS = [
   './js/completion.js',
   './js/layouts.js',
   './js/sync.js',
+  './js/version.js',
+  './js/update.js',
   './js/analytics.js',
   './js/report.js',
   './js/timers.js',
@@ -41,7 +43,11 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache: 'reload' — fetch past the browser's HTTP cache, so a new version
+  // never stores yesterday's files under its new name
+  e.waitUntil(caches.open(CACHE)
+    .then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -57,6 +63,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.includes('/api/')) return;   // the notification server is never cached
+  // the update check reads sw.js fresh from the server, and is never cached
+  if (url.pathname.endsWith('/sw.js') || e.request.cache === 'no-store') return;
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then((cached) => {
       const fetched = fetch(e.request).then((res) => {

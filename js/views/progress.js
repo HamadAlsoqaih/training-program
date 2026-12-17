@@ -7,8 +7,8 @@ import {
   EX, getDay, getProgram, totalDays, totalWeeks, dayExercises,
 } from '../program.js';
 import * as store from '../state.js';
-import { dayProgress, weekProgress, historyFor, plannedDay, NAMED, namesFor } from '../completion.js';
-import { todayIndex, elapsedIndex, indexToId, dateForId, loggedDateFor, fmtDate, weekdayName, currentWeek, weekdayOfPos, WEEKDAY_NAMES, prepWeeks, prepWeekIds, todayId } from '../schedule.js';
+import { dayProgress, weekProgress, historyFor, plannedDay, NAMED, namesFor, painLog, painMax, PAIN_AREAS } from '../completion.js';
+import { todayIndex, elapsedIndex, indexToId, dateForId, loggedDateFor, fmtDate, weekdayName, currentWeek, weekdayOfPos, WEEKDAY_NAMES, prepWeeks, prepWeekIds, todayId, dayLabel } from '../schedule.js';
 import { fmtMs } from '../timers.js';
 import { boxDir } from '../fields.js';
 import { lineChart, barChart } from '../charts.js';
@@ -120,6 +120,7 @@ export function renderProgress(rerender) {
   }
 
   container.append(fatigueCard(pid, curWeek, rerender));
+  container.append(painCard(pid));
   if (prepWeeks(pid)) container.append(prepCard(pid));
   container.append(heatmapCard(pid, statuses, tIdx, totalWeeks(pid)));
 
@@ -459,6 +460,34 @@ function liftCard(pid) {
       h('button', { class: 'btn sm', onclick: () => historySheet(histId(), undefined, histName()) }, 'log')),
     sel, h('div', { style: 'height:8px' }), chartBox,
   );
+}
+
+// --- pain 0–10 -------------------------------------------------------------------
+// The program's gates read pain: Phase 2 wants squat pain ≤ 2/10 for two
+// straight weeks; the lower-body rule allows up to 3/10 that settles in 24 h.
+function painCard(pid) {
+  const log = painLog(pid);
+  const card = h('div', { class: 'card' },
+    h('div', { class: 'h2', style: 'font-size:14px' }, '🩹 Pain (0–10)'));
+  if (!log.length) {
+    card.append(h('div', { class: 'tiny faint', style: 'margin-top:4px' },
+      'Rate shoulder, knee and back after a session (it asks at the end, or tap 🩹 on the day). The phase rules use these numbers.'));
+    return card;
+  }
+  const max = painMax(pid, 14);
+  card.append(h('div', { class: 'small', style: 'margin:4px 0 8px' }, 'Highest in the last 14 days: ',
+    ...PAIN_AREAS.map(([k, l], i) => h('span', { style: `font-weight:700;color:${max[k] == null ? 'var(--faint)' : max[k] > 3 ? 'var(--bad)' : max[k] > 2 ? 'var(--warn)' : 'var(--good)'}` },
+      `${i ? ' · ' : ''}${l} ${max[k] == null ? '–' : max[k]}`))));
+  if (PAIN_AREAS.some(([k]) => (max[k] ?? 0) > 3)) {
+    card.append(h('div', { class: 'banner deload', style: 'margin:0 0 8px' },
+      'Above the program’s 3/10 limit in the last 2 weeks → go back to the previous load, and check with your physio if it doesn’t settle.'));
+  }
+  for (const { dayId, date, pain } of log.slice(-8).reverse()) {
+    card.append(h('div', { class: 'row tiny', style: 'padding:4px 0;border-top:1px solid var(--line)' },
+      h('div', { class: 'grow faint' }, `${fmtDate(date)} · ${dayLabel(pid, dayId)}`),
+      h('div', { class: 'dim' }, PAIN_AREAS.filter(([k]) => pain[k] != null).map(([k, l]) => `${l} ${pain[k]}`).join(' · '))));
+  }
+  return card;
 }
 
 // --- fatigue check-in ----------------------------------------------------------

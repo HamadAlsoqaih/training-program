@@ -4,6 +4,17 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.6.0 — Pain scores, jump counts, smarter weight steps
+
+- **Pain 0–10** for shoulder, knee and back: asked at the end of a session, editable from the day (🩹), and shown on Progress with the highest score of the last 14 days. Above 3/10 it reminds you of the program's back-off rule.
+- **A skipped set no longer blocks the day.** Hold-to-skip on the last open set now finishes the session (summary, end time, sync). Putting the set back opens the day again.
+- **Re:Zero jumps count as ground contacts** (snap-downs, drop-to-stick, pogos, box jumps, jump squats), so the weekly jump chart and spike warning work. The jump test has a cm box.
+- **Typed numbers are kept** when you tap a different row's tick or ✓ all on iPhone.
+- **"Where are you now?"** lands on the week you pick even after a deload or repeat week, and logged days keep their dates. Same fix on the schedule screen.
+- **Weight steps per exercise:** big lifts +2.5 kg (back squat +5 kg under 50 kg), everything else +1 kg, with the option to add a rep instead.
+- **Your physio-cleared squat** (Settings) replaces Back Squat on Lower B; until it's set, the card reminds you.
+- Re:Zero nutrition: 2,300 kcal and 170 g protein a day.
+
 ## 3.5.2 — Dark status bar, no stuck updates
 
 - Every pop-up (confirm, rename) is now the app's own dialog instead of the phone's built-in one. On iPhone the built-in one turned the status bar white.

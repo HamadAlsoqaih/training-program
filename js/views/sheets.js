@@ -17,7 +17,7 @@ import {
   historyFor, bestWeight, setNote, markDay, seedBefore, patchPlan, dayIdsForScope,
   isLiveDay, dayProgress, insertDeload, deloadPlanFor, deloadStartChoices, removeDeload,
   startWeekHere, startWeekChoices, repeatPlanForWeek, insertRepeat,
-  NAMED, namesFor, nameKey, renameEverywhere,
+  NAMED, namesFor, nameKey, renameEverywhere, setWhereAmI, PAIN_AREAS, setPain,
 } from '../completion.js';
 import {
   dateForId, loggedDateFor, fmtDate, weekdayName, progOfWeekday, toISO, idToIndex, indexToId, todayIndex,
@@ -285,12 +285,7 @@ export function whereAmISheet(pid, onDone) {
           // the chosen week may be arranged differently from the usual week
           const wm = mapForWeek(+weekSel.value, pid);
           const slot = [1, 2, 3, 4, 5, 6, 7].find((d) => wm[d] === effNoon.getDay()) || progDay;
-          const anchorDay = `w${weekSel.value}d${slot}`;
-          store.update((st) => {
-            const setup = st.programs[pid].setup;
-            setup.anchorDate = toISO(effNoon);
-            setup.anchorDay = anchorDay;
-          });
+          const anchorDay = setWhereAmI(pid, +weekSel.value, slot, effNoon);
           if (seedTgl.checked) seedBefore(pid, idToIndex(anchorDay, pid));
           closeSheet();
           toast(`You're on Week ${weekSel.value} · ${WEEKDAY_NAMES[effNoon.getDay()]}`);
@@ -367,6 +362,35 @@ export function noteSheet(pid, dayId, onSaved) {
   setTimeout(() => ta.focus(), 250);
 }
 
+// --- pain 0–10 -----------------------------------------------------------------
+// One row per area: tap a number, tap it again to clear. Saved on tap.
+export function painRows(pid, dayId, onChange) {
+  const wrap = h('div', { class: 'painrows' });
+  const draw = () => {
+    const pain = store.day(dayId, pid)?.pain || {};
+    wrap.replaceChildren(...PAIN_AREAS.map(([k, label]) => h('div', { class: 'painrow' },
+      h('div', { class: 'small', style: 'font-weight:700;margin-bottom:5px' }, label,
+        h('span', { class: 'tiny faint', style: 'font-weight:500;margin-left:6px' }, pain[k] == null ? 'not rated' : `${pain[k]}/10`)),
+      h('div', { class: 'painbtns', role: 'group', 'aria-label': `${label} pain, 0 to 10` },
+        ...Array.from({ length: 11 }, (_, v) => h('button', {
+          class: `${pain[k] === v ? 'on' : ''} ${v >= 6 ? 'hi' : v >= 3 ? 'mid' : ''}`,
+          'aria-pressed': pain[k] === v ? 'true' : 'false',
+          onclick: () => { setPain(pid, dayId, k, pain[k] === v ? null : v); draw(); onChange?.(); },
+        }, String(v)))))));
+  };
+  draw();
+  return wrap;
+}
+export function painSheet(pid, dayId, onSaved) {
+  openSheet(
+    h('div', { class: 'h2', style: 'margin-bottom:2px' }, '🩹 Pain today'),
+    h('div', { class: 'tiny faint', style: 'margin-bottom:12px' },
+      '0 = none · 10 = worst. Rate during or right after the session; update it the next morning if it changed.'),
+    painRows(pid, dayId),
+    h('button', { class: 'btn primary block', style: 'margin-top:14px', onclick: () => { closeSheet(); onSaved?.(); } }, 'Done'),
+  );
+}
+
 // --- skip a whole day --------------------------------------------------------
 export function skipSheet(pid, dayId, onDone) {
   const reasons = ['Sick', 'Travel', 'Too fatigued', 'No time', 'Pain / injury', 'Other'];
@@ -412,6 +436,10 @@ export function summarySheet({ pid, dayId, elapsed, setsDone, prs }, onClose) {
       ...prs.map((p) => h('div', { class: 'small dim' },
         `${p.name}: `, h('b', {}, `${p.weight} ${p.unit || 'kg'}`), p.prev != null ? ` (was ${p.prev} ${p.unit || 'kg'})` : ' (first log)')),
     ) : null,
+    h('div', { class: 'card' },
+      h('div', { class: 'small', style: 'font-weight:800;margin-bottom:2px' }, '🩹 Any pain? (0–10)'),
+      h('div', { class: 'tiny faint', style: 'margin-bottom:10px' }, 'Skip the ones that felt fine. Your program rules use these.'),
+      painRows(pid, dayId)),
     h('button', { class: 'btn block', style: 'margin-top:6px', onclick: () => { closeSheet(); noteSheet(pid, dayId, onClose); } }, '✍️ Add a note'),
     h('button', { class: 'btn primary block', style: 'margin-top:8px', onclick: () => { closeSheet(); onClose?.(); } }, 'Done'),
   );

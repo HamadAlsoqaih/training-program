@@ -23,7 +23,7 @@ import {
   hasCustomPlan, resetDayPlan, setExerciseOrder,
   insertDeload, removeDeload, deloadPlanFor, isEasyDay, removeExercise, restoreExercise, saveDayFields,
   deloadHasWork, namesFor, nameKey, rememberMode, NAMED, similarName,
-  setRestInstead, optionalDayToMoveHere, moveOptionalHere,
+  setRestInstead, optionalDayToMoveHere, moveOptionalHere, PAIN_AREAS, weightStep,
 } from '../completion.js';
 import {
   fieldsFor, hasInputs, dayFields, saveFieldsEverywhere, toLatin, parseNum, BOX_STEP, bestBox, boxBetter, boxDir,
@@ -39,7 +39,7 @@ import {
   setSessionElapsed, fmtMs, startCountdown, unlockAudio, chime,
 } from '../timers.js';
 import {
-  historySheet, noteSheet, skipSheet, summarySheet, durationSheet, textSheet,
+  historySheet, noteSheet, painSheet, skipSheet, summarySheet, durationSheet, textSheet,
   whereAmISheet, editExerciseSheet, deloadSheet, weekOverviewSheet,
   programReportSheet, maybeCelebrateProgram, openSheet, closeSheet,
 } from './sheets.js';
@@ -282,9 +282,7 @@ export function renderDay(pid, dayId, rerender) {
         onclick: () => {
           unlockAudio();
           // flush anything typed but not saved, then save what each box shows
-          for (const e of entries) for (const el of ctx.inputs.get(e.key)?.weight || []) {
-            if (el?._dirty && el.isConnected) el.dispatchEvent(new Event('change'));
-          }
+          flushAllTyped();
           const just = completeSection(pid, dayId, entries,
             { includeOpt: allOpt, weights: weightsForTickAll(ctx, entries) });
           if (just) onDayCompleted(pid, dayId, rerender);
@@ -357,6 +355,12 @@ export function renderDay(pid, dayId, rerender) {
   });
 
   container.append(footerButtons(pid, dayId, rec, prog, rerender));
+  if (rec.pain && Object.keys(rec.pain).length) {
+    container.append(h('div', { class: 'card', onclick: () => painSheet(pid, dayId, rerender) },
+      h('div', { class: 'tiny faint', style: 'font-weight:700;text-transform:uppercase;letter-spacing:.06em' }, 'Pain'),
+      h('div', { class: 'small dim', style: 'margin-top:3px' },
+        PAIN_AREAS.filter(([k]) => rec.pain[k] != null).map(([k, l]) => `${l} ${rec.pain[k]}/10`).join(' · '))));
+  }
   if (rec.note) {
     container.append(h('div', { class: 'card', onclick: () => noteSheet(pid, dayId, rerender) },
       h('div', { class: 'tiny faint', style: 'font-weight:700;text-transform:uppercase;letter-spacing:.06em' }, 'Note'),
@@ -494,7 +498,7 @@ function bumpFor(ctx, entry, f, nm) {
   const bump = f.weight && !entry.skipped && !dayCtx.deload && !isEasyDay(pid, dayId)
     && secTag !== 'warmup' && secTag !== 'rehab'
     ? overloadHint(entry.item.ex, dayCtx, EX[entry.item.ex].band ? entry.mode : undefined, nm) : null;
-  if (bump) bump.next = Math.round((bump.lastWeight + BUMP_KG) * 10) / 10;
+  if (bump) Object.assign(bump, weightStep(entry.item.ex, bump.lastWeight));
   return bump;
 }
 // The weight a set's box starts with. Only a set that existed last time has one.
@@ -626,7 +630,7 @@ function exerciseCard(ctx, entry, pos, count) {
   // a timed exercise keeps its own seconds; a timer added to another one starts at 30 s
   const baseSecs = sch.t === 'time' ? sch.secs : 0;
   const effSecs = f.timer ? (store.get().settings.durOv?.[holdKey(item.ex, baseSecs)] ?? (baseSecs || f.secs || 30)) : null;
-  const name = ex.band ? displayName(item.ex, mode) : ex.name;
+  const name = cardName(item.ex, mode);
   const open = isOpen(ctx, entry);
   // an "exercise of choice" reads the history of the name typed on it
   const { last, deloadRef, nm } = inputs ? lastFor(ctx, entry) : { last: null, deloadRef: null, nm: undefined };
@@ -685,6 +689,8 @@ function exerciseCard(ctx, entry, pos, count) {
         }, '⏱ ', h('b', {}, fmtSecs(effRest)), ' ✎') : null,
       ),
       (ex.note || item.note) ? h('div', { class: 'ex-note' }, [ex.note, item.note].filter(Boolean).join(' · ')) : null,
+      SQUAT_SLOT.has(item.ex) && !clearedSquat() ? h('a', { class: 'ex-note', href: '#/settings', style: 'color:var(--warn);display:block' },
+        '⚠ Needs your physio’s OK for the shoulder — set the cleared squat in Settings') : null,
     ),
     h('div', { class: 'ex-icons' },
       h('button', {
@@ -773,7 +779,8 @@ function exerciseCard(ctx, entry, pos, count) {
   const bump = bumpFor(ctx, entry, f, nm);
   if (bump && !done && doneN === 0) {
     card.append(h('div', { class: 'hint' },
-      `Ready to add weight: every set clean at ${bump.lastWeight} kg last time → today starts at ${bump.next} kg`));
+      `Ready to add weight: every set clean at ${bump.lastWeight} kg last time → today starts at ${bump.next} kg (+${bump.step} kg)`
+      + (bump.small ? '. Too big a jump for this one? Keep the weight and add a rep to each set instead.' : '')));
   }
 
   // --- sets ---
@@ -992,6 +999,32 @@ function fieldsSheet(ctx, entry) {
   );
 }
 
+// The back-squat slot shows the variation your physio cleared (Settings), so
+// the card never asks for a back squat the shoulder isn't cleared for. Its
+// history stays on the same slot.
+const SQUAT_SLOT = new Set(['back_squat']);
+const clearedSquat = () => (store.get().settings.squatVariation || '').trim();
+function cardName(exId, mode) {
+  if (SQUAT_SLOT.has(exId) && clearedSquat()) return clearedSquat();
+  return EX[exId].band ? displayName(exId, mode) : EX[exId].name;
+}
+
+// iPhone Safari doesn't blur a box when you tap a button, so a number typed in
+// one row and then a tap anywhere else (another row's tick, ✓ all, a stepper)
+// never fired "change". Save every box that holds unsaved typing first.
+export function flushAllTyped() {
+  if (typeof document === 'undefined') return;
+  for (const el of document.querySelectorAll('input.numbox')) {
+    if (el._dirty && el.isConnected) el.dispatchEvent(new Event('change'));
+  }
+}
+if (typeof document !== 'undefined') {
+  // capture phase: runs before the tapped button's own handler
+  document.addEventListener('click', (e) => {
+    if (e.target?.closest?.('button, a, [role="button"]')) flushAllTyped();
+  }, true);
+}
+
 // A number box that takes 0-9, Arabic/Persian digits and a comma decimal;
 // anything else is refused (the box keeps its last good value).
 function numBox({ value, placeholder, decimal, onSave }) {
@@ -1043,15 +1076,15 @@ function setRow(ctx, entry, i, last, f, bump, editing, deloadRef) {
   // card. A skipped set is settled: the exercise can still finish without it.
   let holdTimer = null, held = false;
   const skipThisSet = () => {
-    const now = toggleSkipSet(pid, dayId, entry, i);
+    flushAllTyped();
+    const { skipped: now, dayJustCompleted } = toggleSkipSet(pid, dayId, entry, i);
+    if (dayJustCompleted) { onDayCompleted(pid, dayId, rerender); return; }
     toast(now ? `Set ${i + 1} skipped` : `Set ${i + 1} back in`);
     afterChange(ctx, key);
   };
   // iPhone Safari doesn't blur a box when you tap a button, so a value typed
   // and then ticked never fired "change": save it (and carry it down) first.
-  const flushTyped = () => {
-    for (const el of [wIn, bIn, rIn, sIn]) if (el?._dirty) el.dispatchEvent(new Event('change'));
-  };
+  const flushTyped = () => flushAllTyped();
   const doTick = () => {
     flushTyped();
     const extras = inputs ? readInputs() : {};
@@ -1192,7 +1225,6 @@ function deloadLine(ref, i) {
 }
 
 // ---------------------------------------------------------------------------
-const BUMP_KG = 2.5;
 
 // The set up next: the first exercise with an open set. In a superset the two
 // alternate — once A has more sets done than B, B is next (A1 → B1 → A2 → B2).
@@ -1214,7 +1246,7 @@ export function nextSet(pid, dayId) {
     && exerciseSetsDone(pid, dayId, e) > exerciseSetsDone(pid, dayId, n)) e = n;
   return { entry: e, i: openIdx(e) };
 }
-const entryName = (e) => (EX[e.item.ex].band ? displayName(e.item.ex, e.mode) : EX[e.item.ex].name);
+const entryName = (e) => cardName(e.item.ex, e.mode);
 
 function restLabel(pid, dayId) {
   const nx = nextSet(pid, dayId);
@@ -1251,13 +1283,15 @@ function confirmNoWeight(name, onYes, onAdd) {
   );
 }
 
+// the program's own protein target, e.g. "170 g"
+const proteinOf = (pid) => (getProgram(pid)?.nutrition || []).find(([k]) => k === 'Protein')?.[1]?.replace(/\s*\/\s*day$/, '') || '180–200 g';
 function restDayCard(pid, dayId, prog, rerender) {
   const done = prog.status === 'done';
   return h('div', { class: 'card restday' },
     h('div', { class: 'emoji' }, '😴'),
     h('div', { class: 'h2', style: 'margin-top:8px' }, 'Full Rest'),
     h('div', { class: 'small dim', style: 'margin:8px auto 16px;max-width:320px' },
-      'No training, no cardio today. Recovery is where the adaptation happens — eat your protein (180–200 g) and sleep.'),
+      `No training, no cardio today. Recovery is where the adaptation happens — eat your protein (${proteinOf(pid)}) and sleep.`),
     // a passed rest day counts by itself: nothing to tap, nothing to undo
     prog.rest
       ? h('div', { class: 'chip good', style: 'display:inline-flex' }, '✓ Rest day — counted once the day passed')
@@ -1473,6 +1507,10 @@ function footerButtons(pid, dayId, rec, prog, rerender) {
   const wrap = h('div', { class: 'dayfoot', style: 'display:flex;gap:8px;margin-top:16px;flex-wrap:wrap' });
   wrap.append(h('button', { class: 'btn sm grow', onclick: () => noteSheet(pid, dayId, rerender) },
     rec.note ? '✍️ Edit note' : '✍️ Add note'));
+  if (getDay(pid, dayId)?.kind !== 'off') {
+    wrap.append(h('button', { class: 'btn sm grow', onclick: () => painSheet(pid, dayId, rerender) },
+      rec.pain ? '🩹 Edit pain' : '🩹 Pain 0–10'));
+  }
   const dayNow = getDay(pid, dayId);
   const rested = !!dayNow?.optional && prog.status === 'done' && !!rec.rested;
   if (prog.status === 'done' && prog.rest) {

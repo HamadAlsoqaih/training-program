@@ -49,7 +49,7 @@ jobs:
       - name: Tick-all weights, reps, last time, load and optional rest day checks
         run: node tests/round4.mjs
       - name: Deload on a chosen day, two open copies, layouts, names, dates, import
-        run: node tests/round5.mjs
+        run: node tests/round5.mjs && node tests/round6.mjs
       - name: Hub sync (off by default, no key no request, retry, idempotency)
         run: node tests/sync.mjs
       - name: App version matches the service worker

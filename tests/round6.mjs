@@ -1,0 +1,124 @@
+// Round 6: a skipped set still finishes the day, Re:Zero jumps count as ground
+// contacts, "Where are you now?" after a deload, pain 0–10, weight steps per
+// exercise, nutrition targets.
+// Run: node tests/round6.mjs
+globalThis.localStorage = { _v: null, getItem() { return this._v; }, setItem(_k, v) { this._v = v; }, removeItem() { this._v = null; } };
+const store = await import('../js/state.js');
+const sched = await import('../js/schedule.js');
+const comp = await import('../js/completion.js');
+const { EX } = await import('../js/exercises.js');
+const { getProgram } = await import('../js/program.js');
+const { defaultFields } = await import('../js/fields.js');
+const { isJump, contactsForRecord } = await import('../js/analytics.js');
+
+let fails = 0;
+const eq = (label, a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) { fails++; console.error(`FAIL ${label}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`); } };
+const DAY = 86400000;
+const noon = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
+const Z = 'rz';
+// TODAY is day 5 of week 3 (program index 18)
+const ws = (noon(0).getDay() - 4 + 7) % 7;
+const map = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((d) => [d, (ws + d - 1) % 7]));
+const backup = (days = {}, setup = {}) => JSON.stringify({ state: {
+  version: 2, activeProgram: Z, onboarded: true,
+  programs: { rz: { started: true, startedAt: Date.now() - 60 * DAY,
+    setup: { anchorDate: sched.toISO(noon(0)), anchorDay: 'w3d5', rolloverHour: 0, deloads: [], layoutV: 3, dayMap: map, weekStart: ws, ...setup },
+    days, fatigue: [], runs: [] } },
+  settings: {},
+} });
+const load = (...a) => store.importJson(backup(...a), 'replace');
+const rec = (id) => store.prog(Z).days[id];
+
+// --- 1. a skipped set still finishes the day -----------------------------------------
+{
+  load();
+  const id = 'w3d1';
+  const entries = comp.requiredEntries(comp.plannedDay(Z, id));
+  const all = entries.flatMap((e) => Array.from({ length: e.sets }, (_, i) => [e, i]));
+  const [lastE, lastI] = all.at(-1);
+  let just = false;
+  for (const [e, i] of all.slice(0, -1)) just = comp.toggleSet(Z, id, e, i, { weight: 10, reps: 8 }).dayJustCompleted || just;
+  eq('not finished while one set is open', [just, rec(id).status], [false, null]);
+  const r = comp.toggleSkipSet(Z, id, lastE, lastI);
+  eq('skipping the last open set finishes the day', [r.skipped, r.dayJustCompleted, rec(id).status], [true, true, 'done']);
+  eq('it gets an end time', typeof rec(id).finishedAt, 'number');
+  const back = comp.toggleSkipSet(Z, id, lastE, lastI);
+  eq('putting the set back opens the day again', [back.skipped, rec(id).status], [false, null]);
+
+  // every set skipped, nothing done: not a finished session
+  load();
+  for (const [e, i] of all) comp.toggleSkipSet(Z, id, e, i);
+  eq('all sets skipped, none done → not done', rec(id).status, null);
+}
+
+// --- 2. Re:Zero jumps are ground contacts; the jump test takes cm ---------------------
+{
+  for (const k of ['snap_down', 'drop_to_stick', 'pogos', 'box_jump', 'jump_squat', 'jump_test']) eq(`${k} is a jump`, isJump(k), true);
+  eq('a lift is not', isJump('back_squat'), false);
+  eq('pogos 3 × 15 = 45 contacts', contactsForRecord('pogos', { sets: [0, 1, 2].map((i) => ({ i, done: true, reps: 15 })) }), 45);
+  const f = defaultFields({ ex: 'jump_test' }, { t: 'sr', sets: 3, reps: 1 });
+  eq('jump test: a cm box, no kg', [f.box, f.weight], ['up', false]);
+}
+
+// --- 4. "Where are you now?" after a deload lands on the week you pick ---------------
+{
+  load({}, { deloads: [{ id: 1, week: 2, at: 7, d0: 1 }] });   // a deload week before week 2
+  eq('a deload block exists', sched.deloadBlocks(Z).length, 1);
+  const today = noon(0);
+  const wd = today.getDay();
+  const wm = sched.mapForWeek(3, Z);
+  const slot = [1, 2, 3, 4, 5, 6, 7].find((d) => wm[d] === wd);
+  comp.setWhereAmI(Z, 3, slot, today);
+  eq('picking Week 3 shows Week 3', sched.currentWeek(Z), 3);
+  eq('today is that week\'s day', sched.todayId(undefined, Z), `w3d${slot}`);
+
+  // logged days keep their dates when the week is corrected
+  load({ w2d1: { status: 'done', ex: {}, finishedAt: Date.now() - 9 * DAY } }, { deloads: [{ id: 1, week: 2, at: 7, d0: 1 }] });
+  const d0 = sched.toISO(sched.loggedDateFor('w2d1', Z));
+  comp.setWhereAmI(Z, 4, slot, today);
+  eq('logged day keeps its date', sched.toISO(sched.loggedDateFor('w2d1', Z)), d0);
+  eq('and the week moved', sched.currentWeek(Z), 4);
+}
+
+// --- 5. pain 0–10 ----------------------------------------------------------------------
+{
+  load();
+  comp.setPain(Z, 'w3d1', 'shoulder', 2);
+  comp.setPain(Z, 'w3d1', 'knee', 14);                      // clamped
+  comp.setPain(Z, 'w3d1', 'elbow', 5);                      // unknown area ignored
+  eq('saved and clamped', rec('w3d1').pain, { shoulder: 2, knee: 10 });
+  comp.setPain(Z, 'w3d1', 'knee', null);
+  eq('cleared', rec('w3d1').pain, { shoulder: 2 });
+  comp.setPain(Z, 'w3d3', 'shoulder', 4);
+  eq('log has both days', comp.painLog(Z).map((x) => x.dayId).sort(), ['w3d1', 'w3d3']);
+  eq('highest in 14 days', comp.painMax(Z, 14).shoulder, 4);
+  comp.setPain(Z, 'w3d1', 'shoulder', null);
+  eq('no scores left → no pain object', rec('w3d1').pain, undefined);
+  // a backup from before pain existed still loads
+  load({ w2d1: { status: 'done', ex: {} } });
+  eq('old data: empty log', comp.painLog(Z), []);
+  eq('pain survives export → import', (() => {
+    comp.setPain(Z, 'w2d1', 'back', 3);
+    const json = store.exportJson();
+    store.importJson(json, 'replace');
+    return rec('w2d1').pain;
+  })(), { back: 3 });
+}
+
+// --- 6. weight steps per exercise ------------------------------------------------------
+{
+  eq('lateral raise 8 kg → 9 kg', comp.weightStep('lateral_raise', 8), { next: 9, step: 1, small: true });
+  eq('chest press 40 → 42.5', comp.weightStep('chest_press', 40), { next: 42.5, step: 2.5, small: false });
+  eq('back squat under 50 kg: +5', comp.weightStep('back_squat', 40).next, 45);
+  eq('back squat from 50 kg: +2.5', comp.weightStep('back_squat', 50).next, 52.5);
+  eq('every big lift exists', [...comp.BIG_LIFTS].filter((k) => !EX[k]), []);
+}
+
+// --- 7. nutrition -----------------------------------------------------------------------
+{
+  const n = Object.fromEntries(getProgram(Z).nutrition);
+  eq('Re:Zero calories and protein', [n.Calories, n.Protein], ['2,300 / day', '170 g / day']);
+}
+
+if (fails) { console.error(`\n${fails} check(s) failed`); process.exit(1); }
+console.log('✓ All round 6 checks passed');

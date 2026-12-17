@@ -14,7 +14,7 @@ import { seedBefore, clearEmptyDeloadsFrom, restartProgram, saveUsualWeek } from
 import { VISIBLE_PROGRAMS, getProgram, getWeek, daySlotsFor } from '../program.js';
 import {
   idToIndex, toISO, DEFAULT_DAY_MAP, WEEKDAY_NAMES, dayMap, todayIndex, currentWeek,
-  fmtDate, realToday, weekStartWd, deloadBlocks, saveWeekArrangement, todaySlot, dateForId, prepWeekIds, weekIdsInOrder, pinLoggedDates,
+  fmtDate, realToday, weekStartWd, deloadBlocks, saveWeekArrangement, todaySlot, dateForId, prepWeekIds, weekIdsInOrder, pinLoggedDates, calIndexOf,
 } from '../schedule.js';
 import { whereAmISheet, openSheet, closeSheet } from './sheets.js';
 import { makeSwappable } from '../dragsort.js';
@@ -343,13 +343,18 @@ export function renderStart(pid, onDone, { restart = false } = {}) {
         // A deload inserted earlier would push a fresh start back a week: drop
         // any at/after this start that hold no logged work.
         else clearEmptyDeloadsFrom(pid, (week - 1) * 7);
+        // a deload or repeat week kept before this week moves the anchor back by
+        // those weeks (the anchor is a calendar slot); logged days keep their dates
+        const shiftDays = partway ? calIndexOf((week - 1) * 7, pid) - (week - 1) * 7 : 0;
+        if (partway) pinLoggedDates(pid);
         store.update((s) => {
           const b = s.programs[pid];
           b.started = true;
           b.startedAt = restart ? Date.now() : (b.startedAt || Date.now());
           // simple mode: the switch decides; partway: prep weeks stay as they were
           const prep = partway ? !!bucket.setup.prepWeeks : easy;
-          const start = dateIn.value || toISO(today);
+          const picked = isoOf(dateIn.value || toISO(today));
+          const start = toISO(new Date(picked.getFullYear(), picked.getMonth(), picked.getDate() - shiftDays, 12));
           // with prep weeks, the date you picked is Prep 1 · Day 1 and Week 1 is 2 weeks later
           b.setup = { ...b.setup, anchorDay, dayMap: mapper.getMap(), weekStart: mapper.getWeekStart(),
             anchorDate: prep && !partway ? toISO(new Date(isoOf(start).getTime() + 14 * DAY)) : start };
@@ -549,7 +554,7 @@ export function renderSettings(rerender) {
 
   const squatIn = h('input', {
     class: 'txt', placeholder: 'e.g. belt squat (PT-cleared)', value: s.settings.squatVariation || '',
-    onchange: () => store.update((st) => { st.settings.squatVariation = squatIn.value; }),
+    onchange: () => { store.update((st) => { st.settings.squatVariation = squatIn.value.trim(); }); toast('Saved'); },
   });
 
   const fileIn = h('input', {
@@ -691,7 +696,7 @@ export function renderSettings(rerender) {
     h('div', { class: 'card' },
       h('div', { class: 'h2', style: 'font-size:14px;margin-bottom:6px' }, '🦵 Squat variation (PT clearance)'),
       h('div', { class: 'tiny faint', style: 'margin-bottom:8px' },
-        'Confirm with your PT which squat variation is cleared for your shoulder.'),
+        'Confirm with your PT which squat variation is cleared for your shoulder. The name you type here replaces Back Squat on Lower B; its history stays the same.'),
       squatIn,
     ),
 

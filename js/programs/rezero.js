@@ -352,8 +352,8 @@ export default {
     'Lower A — Hinge focus',
   ],
   nutrition: [
-    ['Calories', '2,500 / day'],
-    ['Protein', '180–200 g / day'],
+    ['Calories', '2,300 / day'],
+    ['Protein', '170 g / day'],
     ['Creatine', '5 g / day'],
     ['Omega-3, magnesium glycinate, ashwagandha', 'Continue current dose'],
     ['Steps', '10,000 a day'],

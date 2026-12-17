@@ -18,7 +18,7 @@ import * as store from './state.js';
 import {
   indexToId, idToIndex, dateForIndex, todayId, todaySlot, timeForDayId,
   isDeloadId, deloadIdParts, deloadDayId, deloadBlocks, realToday, toISO, mapForWeek, calIndexOf,
-  weekIdsInOrder, dateForId, saveWeekArrangement, isDayPast, calIndexOfDayId, pinLoggedDates,
+  weekIdsInOrder, dateForId, saveWeekArrangement, isDayPast, calIndexOfDayId, pinLoggedDates, loggedDateFor,
 } from './schedule.js';
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -448,6 +448,20 @@ export function overloadHint(exId, ctx, mode, name) {
   return { lastWeight: top };
 }
 
+// How much to add once the hint fires. Big compound lifts move in 2.5 kg
+// steps (the back squat in 5 kg steps under 50 kg, the program's own rule);
+// everything smaller moves 1 kg, because 2.5 kg on an 8 kg lateral raise is a
+// 31% jump. → { next, step, small }
+export const BIG_LIFTS = new Set([
+  'back_squat', 'box_squat', 'squat', 'trap_bar_dl', 'rdl', 'leg_press', 'hip_thrust',
+  'chest_press', 'low_row', 'mid_row', 'seated_row', 'lat_pulldown',
+]);
+export function weightStep(exId, lastWeight) {
+  const w = +lastWeight || 0;
+  const step = exId === 'back_squat' && w < 50 ? 5 : BIG_LIFTS.has(exId) ? 2.5 : 1;
+  return { next: Math.round((w + step) * 10) / 10, step, small: step < 2.5 };
+}
+
 // ---------------------------------------------------------------------------
 // Completion
 // ---------------------------------------------------------------------------
@@ -476,7 +490,7 @@ export const exerciseDone = (pid, dayId, entry) =>
 // Skip (or un-skip) a single set. Skipping clears anything logged on it, so a
 // skipped set can never show up as volume or as a last-session number.
 export function toggleSkipSet(pid, dayId, entry, setIdx) {
-  let skipped = false;
+  let skipped = false, justCompleted = false;
   store.update((s) => {
     const d = dayRec(s, pid, dayId);
     clearAssumed(d);
@@ -485,9 +499,10 @@ export function toggleSkipSet(pid, dayId, entry, setIdx) {
     skipped = !set.skipped;
     if (skipped) { set.skipped = true; delete set.done; }
     else delete set.skipped;
-    maybeCompleteDay(s, pid, dayId);
+    if (!skipped && d.status === 'done') { d.status = null; delete d.finishedAt; }   // back in: open again
+    justCompleted = maybeCompleteDay(s, pid, dayId);
   });
-  return skipped;
+  return { skipped, dayJustCompleted: justCompleted };
 }
 
 // A rest day counts as done once its date has passed, without tapping Done.
@@ -561,13 +576,19 @@ const exRec = (d, key) => d.ex[key] || (d.ex[key] = { sets: [] });
 function maybeCompleteDay(s, pid, dayId) {
   const planned = plannedDay(pid, dayId);
   const rec = s.programs[pid].days[dayId];
+  // every set settled (done, or skipped on purpose) and at least one done
+  let anyDone = false;
   const allDone = requiredEntries(planned).every((e) => {
     const ex = rec.ex?.[e.key];
     if (!ex) return false;
-    for (let i = 0; i < e.sets; i++) if (!ex.sets?.[i]?.done) return false;
+    for (let i = 0; i < e.sets; i++) {
+      const st = ex.sets?.[i];
+      if (st?.done) anyDone = true;
+      else if (!st?.skipped) return false;
+    }
     return true;
   });
-  if (allDone && rec.status !== 'done') {
+  if (allDone && anyDone && rec.status !== 'done') {
     rec.status = 'done';
     rec.finishedAt = Date.now();
     delete rec.auto;
@@ -649,6 +670,41 @@ export function markDay(pid, dayId, status, extra = {}) {
     if (status === null) { delete d.finishedAt; delete d.skipReason; delete d.auto; }
     Object.assign(d, extra.fields || {});
   });
+}
+
+// --- pain, 0–10 per area, kept on the day ------------------------------------
+// The program's rules read pain scores ("≤ 2/10 for two weeks", "≤ 3/10 that
+// settles within 24 h"), so they are logged where the session is.
+export const PAIN_AREAS = [['shoulder', 'Shoulder'], ['knee', 'Knee'], ['back', 'Back']];
+export function setPain(pid, dayId, area, value) {
+  if (!PAIN_AREAS.some(([k]) => k === area)) return;
+  store.update((s) => {
+    const d = dayRec(s, pid, dayId);
+    const pain = { ...(d.pain || {}) };
+    if (value == null || !Number.isFinite(+value)) delete pain[area];
+    else pain[area] = Math.max(0, Math.min(10, Math.round(+value)));
+    if (Object.keys(pain).length) d.pain = pain; else delete d.pain;
+  });
+}
+// Every day with a pain score, oldest first: [{ dayId, date, pain }]
+export function painLog(pid = store.activePid()) {
+  const out = [];
+  for (const [dayId, rec] of Object.entries(store.prog(pid).days || {})) {
+    if (!rec?.pain || !Object.keys(rec.pain).length) continue;
+    const date = loggedDateFor(dayId, pid);
+    if (date) out.push({ dayId, date, pain: rec.pain });
+  }
+  return out.sort((a, b) => a.date - b.date);
+}
+// Highest score per area over the last `days` days (null = none logged).
+export function painMax(pid = store.activePid(), days = 14, now = new Date()) {
+  const from = now.getTime() - days * DAY_MS;
+  const max = {};
+  for (const { date, pain } of painLog(pid)) {
+    if (date.getTime() < from || date.getTime() > now.getTime() + DAY_MS) continue;
+    for (const [k, v] of Object.entries(pain)) max[k] = Math.max(max[k] ?? 0, v);
+  }
+  return max;
 }
 
 export function setNote(pid, dayId, note) {
@@ -1184,6 +1240,21 @@ export function startWeekChoices(pid = store.activePid(), now = new Date()) {
   if (slot.prep) return [1];
   const cw = Math.floor(slot.index / 7) + 1;
   return [cw, cw + 1].filter((w) => w >= 1 && w <= totalWeeks(pid));
+}
+
+// "Where are you now?": today (dateNoon) is Week `week`, slot `slot`. The
+// anchor is read as a calendar slot, so a deload or repeat week before this
+// week moves it back by those weeks; logged days keep their dates.
+export function setWhereAmI(pid, week, slot, dateNoon) {
+  const shift = calIndexOf((week - 1) * 7, pid) - (week - 1) * 7;
+  const anchor = new Date(dateNoon.getFullYear(), dateNoon.getMonth(), dateNoon.getDate() - shift, 12);
+  pinLoggedDates(pid);
+  store.update((s) => {
+    const setup = s.programs[pid].setup;
+    setup.anchorDate = toISO(anchor);
+    setup.anchorDay = `w${week}d${slot}`;
+  });
+  return `w${week}d${slot}`;
 }
 
 export function startWeekHere(pid, week, slot, dateISO) {

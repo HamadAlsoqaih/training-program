@@ -132,5 +132,36 @@ const rec = (id) => store.prog(Z).days[id];
   eq('the running deload\'s week is not offered again', comp.deloadStartChoices(Z).some((i) => Math.floor(i / 7) * 7 === sched.todaySlot(Z).deload.block.at), false);
 }
 
+// --- 3.6.3: Finish → Resume keeps counting from the saved time -----------------------------
+{
+  globalThis.document = globalThis.document || { addEventListener() {}, getElementById() { return null; }, visibilityState: 'hidden' };
+  const tm = await import('../js/timers.js');
+  load();
+  const id = 'w3d1', m = 60e3;
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    tm.startSession(Z, id);
+    now += 30 * m;
+    const f1 = tm.finishSession();
+    eq('first run saved', [f1.elapsed, f1.total, rec(id).elapsedMs], [30 * m, 30 * m, 30 * m]);
+    eq('last stop saved', rec(id).lastStopAt, now);
+    now += 10 * m;                                         // break, not counted
+    tm.startSession(Z, id);                                // ▶ Resume workout
+    eq('resumed bar starts at the saved time, not 0', tm.dayTotalMs(Z, id), 30 * m);
+    now += 5 * m;
+    eq('and keeps counting', tm.dayTotalMs(Z, id), 35 * m);
+    tm.setSessionElapsed(40 * 60);                         // ✎ edit sets the whole day
+    eq('edit sets the total', [tm.dayTotalMs(Z, id), rec(id).elapsedMs], [40 * m, 30 * m]);
+    tm.setSessionElapsed(20 * 60);                         // below what was saved
+    eq('edit below saved time', [tm.dayTotalMs(Z, id), rec(id).elapsedMs], [20 * m, 20 * m]);
+    now += 5 * m;
+    const f2 = tm.finishSession();
+    eq('finish shows the day total', [f2.elapsed, f2.total, rec(id).elapsedMs], [5 * m, 25 * m, 25 * m]);
+    eq('other days are not affected', tm.dayTotalMs(Z, 'w3d2'), 0);
+  } finally { Date.now = realNow; }
+}
+
 if (fails) { console.error(`\n${fails} check(s) failed`); process.exit(1); }
 console.log('✓ All round 6 checks passed');

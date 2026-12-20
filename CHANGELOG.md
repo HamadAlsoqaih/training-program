@@ -4,6 +4,12 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.6.5 — Workout timer keeps counting after Resume
+
+- Finish, then ▶ Resume workout: the timer now carries on from the time already saved instead of showing 0:00. The break in between is not counted.
+- The "Workout time saved" message and the day summary show the whole day's time.
+- ✎ editing the time while it runs sets the whole day's time.
+- Hub sync: the session's end time is the real last stop.
 ## 3.6.4 — Tab labels back
 
 - 3.6.3 pushed the tab bar down by more than the real gap, so the labels were drawn below the screen and the icons were cut. That push is undone.

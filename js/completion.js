@@ -1121,6 +1121,7 @@ export function closeStaleSession(now = Date.now()) {
     if (elapsed) {
       const d = dayRec(st, pid, dayId);
       d.elapsedMs = (d.elapsedMs || 0) + elapsed;
+      d.lastStopAt = sess.startedAt + (sess.pausedMs || 0) + elapsed;
     }
     st.session = null;
   });

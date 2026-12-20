@@ -84,18 +84,37 @@ export function sessionElapsedMs(sess = store.get().session) {
   const end = sess.pausedAt || Date.now();
   return end - sess.startedAt - sess.pausedMs;
 }
-// Overwrite the running session's elapsed time (user edit)
+// Time already saved on a day from earlier runs (Finish, then Resume later).
+const loggedMs = (s, pid, dayId) => s.programs?.[pid]?.days?.[dayId]?.elapsedMs || 0;
+// Whole workout time for a day: earlier runs plus the run in progress.
+export function dayTotalMs(pid, dayId, s = store.get()) {
+  const sess = s.session;
+  const live = sess && sess.pid === pid && sess.dayId === dayId ? sessionElapsedMs(sess) : 0;
+  return loggedMs(s, pid, dayId) + live;
+}
+// Overwrite the running session's day total (user edit). The current run gets
+// total − saved; if the new total is below what is already saved, the saved
+// time is cut to it and the current run restarts from 0.
 export function setSessionElapsed(secs) {
   store.update((s) => {
     if (!s.session) return;
+    const { pid, dayId } = s.session;
+    const want = Math.max(0, secs * 1000);
+    const saved = loggedMs(s, pid, dayId);
+    let run = want - saved;
+    if (run < 0) {
+      const d = s.programs[pid].days[dayId] || (s.programs[pid].days[dayId] = { status: null, ex: {} });
+      d.elapsedMs = want;
+      run = 0;
+    }
     const ref = s.session.pausedAt || Date.now();
     s.session.pausedMs = 0;
-    s.session.startedAt = ref - secs * 1000;
+    s.session.startedAt = ref - run;
   });
 }
 
 export function finishSession() {
-  let elapsed = 0, dayId = null, pid = null;
+  let elapsed = 0, total = 0, dayId = null, pid = null;
   store.update((s) => {
     if (!s.session) return;
     elapsed = sessionElapsedMs(s.session);
@@ -104,10 +123,12 @@ export function finishSession() {
     const p = s.programs[pid];
     const d = p.days[dayId] || (p.days[dayId] = { status: null, ex: {} });
     d.elapsedMs = (d.elapsedMs || 0) + elapsed;
+    d.lastStopAt = s.session.pausedAt || Date.now();   // real end, for sync
+    total = d.elapsedMs;
     s.session = null;
   });
   releaseWakeLock();
-  return { elapsed, dayId, pid };
+  return { elapsed, total, dayId, pid };
 }
 export function discardSession() {
   store.update((s) => { s.session = null; });

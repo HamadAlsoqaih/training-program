@@ -287,6 +287,18 @@ eq('hub address forms', [sync.endpointOf('hub.example.test'), sync.endpointOf('h
   eq('a changed end time is resent', [calls.length - n0, calls.at(-1).json.sessions[0]?.ended_at], [1, isoT(T + 55 * 60e3)]);
 }
 
+// --- 12b. Finish → Resume: end at the last real stop ------------------------------------------
+{
+  const T = noon(-3).getTime(), m = 60e3;
+  load({
+    w3d1: { status: 'done', startedAt: T, elapsedMs: 50 * m, lastStopAt: T + 120 * m, ex: { s0i0: { sets: [{ done: true, weight: 0, loggedAt: T + 100 * m }] } } },
+    w3d3: { status: 'done', startedAt: T, elapsedMs: 50 * m, lastStopAt: T + 20 * m, ex: { s0i0: { sets: [{ done: true, weight: 0, loggedAt: T + 10 * m }] } } },
+  });
+  const by = (id) => [...sync.buildSessions().values()].find((x) => x.external_id.endsWith(`:${id}`));
+  eq('two runs: end = the last stop', by('w3d1').ended_at, new Date(T + 120 * m).toISOString());
+  eq('stop before start + time (edited): start + time', by('w3d3').ended_at, new Date(T + 50 * m).toISOString());
+}
+
 // --- 13. the weekly plan ------------------------------------------------------------------------
 {
   load({ w3d1: W3D1 });

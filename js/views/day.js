@@ -35,8 +35,8 @@ import {
   calIndexOfDayId, dayIdAtCal, lastCalIndex, currentWeek, WEEKDAY_NAMES, prepWeeks, dayLabel,
 } from '../schedule.js';
 import {
-  startSession, pauseSession, resumeSession, finishSession, discardSession, sessionElapsedMs,
-  setSessionElapsed, fmtMs, startCountdown, unlockAudio, chime,
+  startSession, pauseSession, resumeSession, finishSession, discardSession,
+  setSessionElapsed, dayTotalMs, fmtMs, startCountdown, unlockAudio, chime,
 } from '../timers.js';
 import {
   historySheet, noteSheet, painSheet, skipSheet, summarySheet, durationSheet, textSheet,
@@ -1337,13 +1337,14 @@ function sessionBar(pid, dayId, active, prog, rerender) {
       if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } });
   setTimeout(() => fillNextLine(document, pid, dayId), 0);
-  const timeEl = h('span', {}, fmtMs(sessionElapsedMs()));
-  timerInterval = setInterval(() => { timeEl.textContent = fmtMs(sessionElapsedMs()); }, 1000);
+  // Show the whole day: time saved by earlier runs + this run.
+  const timeEl = h('span', {}, fmtMs(dayTotalMs(pid, dayId)));
+  timerInterval = setInterval(() => { timeEl.textContent = fmtMs(dayTotalMs(pid, dayId)); }, 1000);
   return h('div', { class: 'sessionbar running' },
     h('div', { class: 'grow' },
       h('button', {
         class: 'time', style: 'text-align:left',
-        onclick: () => durationSheet('Edit workout time', Math.round(sessionElapsedMs() / 1000), (secs) => {
+        onclick: () => durationSheet('Edit workout time', Math.round(dayTotalMs(pid, dayId) / 1000), (secs) => {
           setSessionElapsed(secs); rerender({ keepScroll: true });
         }),
       }, timeEl, h('span', { class: 'tiny faint', style: 'margin-left:6px' }, '✎')),
@@ -1357,7 +1358,7 @@ function sessionBar(pid, dayId, active, prog, rerender) {
         if (!dayHasTicks(pid, dayId)) {
           discardSession(); toast('Nothing logged — workout cancelled'); rerender({ keepScroll: true }); return;
         }
-        const { elapsed } = finishSession(); toast(`Workout time saved: ${fmtMs(elapsed)}`); rerender({ keepScroll: true });
+        const { total } = finishSession(); toast(`Workout time saved: ${fmtMs(total)}`); rerender({ keepScroll: true });
       },
     }, '■ Finish'),
     nextBtn,
@@ -1410,7 +1411,7 @@ function contactCounter(ctx, entry) {
 function onDayCompleted(pid, dayId, rerender) {
   const s = store.get();
   let elapsed = 0;
-  if (s.session?.dayId === dayId && s.session?.pid === pid) elapsed = finishSession().elapsed;
+  if (s.session?.dayId === dayId && s.session?.pid === pid) elapsed = finishSession().total;
   else elapsed = store.day(dayId, pid)?.elapsedMs || 0;
 
   const planned = plannedDay(pid, dayId);

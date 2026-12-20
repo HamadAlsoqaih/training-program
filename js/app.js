@@ -265,11 +265,33 @@ function measure() {
   const h = window.innerHeight, o = landscape() ? 'landscape' : 'portrait';
   if (keyboardUp()) { setDrift(0); return; }
   if (h > fullH[o]) fullH[o] = h;
-  if (!standalone) { setDrift(0); return; }
-  const missing = Math.max(fullH[o], screenH()) - h;
-  // a couple of px is rounding; anything more is the short-viewport bug
-  setDrift(missing > 2 ? missing : 0);
+  // 3.6.3 moved the bars down by (screen height − reported height); on the
+  // phone that overshot the real bottom and cut off the tab labels. Back to
+  // the keyboard-only correction until real numbers from the phone (Settings →
+  // Screen check) show the true gap.
+  const missing = fullH[o] - h;
+  setDrift(standalone && missing > 24 ? missing : 0);
 }
+// Numbers for "Screen check" in Settings: what iPhone reports vs the screen.
+function screenCheck() {
+  const probe = (css) => {
+    const d = document.createElement('div');
+    d.style.cssText = `position:fixed;top:0;left:0;width:1px;visibility:hidden;pointer-events:none;${css}`;
+    document.body.appendChild(d);
+    const v = Math.round(d.getBoundingClientRect().height);
+    d.remove(); return v;
+  };
+  const tb = document.getElementById('tabbar')?.getBoundingClientRect();
+  return [
+    `inner ${window.innerHeight}`, `vv ${Math.round(window.visualViewport?.height || 0)}`,
+    `screen ${screenH()}`, `vh ${probe('height:100vh')}`, `lvh ${probe('height:100lvh')}`, `dvh ${probe('height:100dvh')}`,
+    `safe ${probe('height:env(safe-area-inset-top)')}/${probe('height:env(safe-area-inset-bottom)')}`,
+    `bar ${tb ? Math.round(tb.top) + '–' + Math.round(tb.bottom) : '-'}`,
+    `shift ${parseFloat(getComputedStyle(root).getPropertyValue('--vv-drift')) || 0}`,
+    standalone ? 'app' : 'browser',
+  ].join(' · ');
+}
+window.__screenCheck = screenCheck;   // read by Settings (no import: app.js imports the views)
 // make iPhone recompute the viewport: hide and show a full-height element
 function remeasure() {
   if (keyboardUp()) return;

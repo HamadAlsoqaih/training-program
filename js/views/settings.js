@@ -401,6 +401,7 @@ function updateCard() {
   return h('div', { class: 'card' },
     h('div', { class: 'h2', style: 'font-size:14px;margin-bottom:6px' }, '📲 App version'),
     h('div', { class: 'tiny faint', style: 'margin-bottom:10px' }, `Version ${VERSION}. Updating loads the newest version from the server; your training data isn’t touched.`),
+    h('div', { class: 'tiny faint', style: 'margin-bottom:10px;font-variant-numeric:tabular-nums' }, `Screen check: ${window.__screenCheck?.() || '-'}`),
     btn);
 }
 

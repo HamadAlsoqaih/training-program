@@ -4,6 +4,11 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.6.4 — Tab labels back
+
+- 3.6.3 pushed the tab bar down by more than the real gap, so the labels were drawn below the screen and the icons were cut. That push is undone.
+- Settings shows a "Screen check" line with what iPhone reports about the screen, so the bottom gap can be fixed with real numbers.
+
 ## 3.6.3 — Tab bar sits on the real bottom edge
 
 - Installed app on iPhone: the tab bar and rest timer sat well above the bottom of the screen. iOS 26 can report the app's screen as shorter than it is (WebKit bug 313800); the app now uses the real screen height, so the bars, sheets and messages reach the bottom edge.

@@ -21,6 +21,22 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+// The page scrolls inside #scroller, not the document: iOS 26 lets elements
+// pinned with position:fixed drift up while the document scrolls (worst at
+// the bottom), so the tab bar and rest bar sit in a frame that never scrolls.
+export const scroller = () => (typeof document === 'undefined' ? null
+  : document.getElementById('scroller') || document.scrollingElement || document.documentElement);
+export const scrollYNow = () => scroller()?.scrollTop || 0;
+export function scrollToY(top, smooth = false) {
+  const el = scroller();
+  if (!el) return;
+  if (smooth && el.scrollTo) el.scrollTo({ top, behavior: 'smooth' });
+  else el.scrollTop = top;
+}
+export const scrollByY = (dy) => { const el = scroller(); if (el) el.scrollTop += dy; };
+// the visible height of the scrolling area
+export const scrollerHeight = () => scroller()?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 0);
+
 export function toast(msg, ms = 2400) {
   const root = document.getElementById('toast-root');
   const t = h('div', { class: 'toast' }, msg);

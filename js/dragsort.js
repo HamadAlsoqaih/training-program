@@ -10,6 +10,8 @@
 // Only transforms move during the drag (no re-render); the new order is
 // committed once, on release.
 // ============================================================================
+import { scroller, scrollYNow, scrollByY } from './util.js';
+
 const HOLD_MS = 320;
 const MOVE_CANCEL = 10;   // px of movement before the hold that means "scroll"
 const EDGE = 80;          // px from the top/bottom where the page scrolls by itself
@@ -34,7 +36,7 @@ export function makeSortable(list, { onCommit, handleFilter } = {}) {
       document.documentElement.classList.remove('sorting-now');
       // put the card back where your finger was, now that the list is full size again
       const r = st.el.getBoundingClientRect();
-      window.scrollBy(0, r.top + r.height / 2 - st.y);
+      scrollByY(r.top + r.height / 2 - st.y);
     }
     try { st.el.releasePointerCapture?.(st.id); } catch { /* already released */ }
     window.removeEventListener('pointermove', onMove);
@@ -48,7 +50,7 @@ export function makeSortable(list, { onCommit, handleFilter } = {}) {
   const measure = () => {
     st.items = [...list.children].map((el) => {
       const r = el.getBoundingClientRect();
-      return { el, top: r.top + window.scrollY, h: r.height, mid: r.top + window.scrollY + r.height / 2 };
+      return { el, top: r.top + scrollYNow(), h: r.height, mid: r.top + scrollYNow() + r.height / 2 };
     });
     const a = st.items[0], b = st.items[1];
     st.gap = a && b ? Math.max(0, b.top - (a.top + a.h)) : 8;
@@ -71,7 +73,7 @@ export function makeSortable(list, { onCommit, handleFilter } = {}) {
 
   // the held card follows the finger; the others slide to show where it lands
   const layout = () => {
-    const fy = st.y + window.scrollY;
+    const fy = st.y + scrollYNow();
     const self = st.items[st.from];
     st.el.style.transform = `translateY(${fy - self.mid}px) scale(1.03)`;
     let to = 0;
@@ -92,11 +94,12 @@ export function makeSortable(list, { onCommit, handleFilter } = {}) {
   // near an edge: scroll, faster the closer you are
   const edgeScroll = () => {
     if (!st?.active) return;
-    const bottom = window.innerHeight - 110;       // above the tab bar / timer bar
+    const sr = scroller()?.getBoundingClientRect();
+    const bottom = (sr ? sr.bottom : window.innerHeight) - 90;   // above the timer bar
     let v = 0;
     if (st.y < EDGE) v = -Math.ceil((EDGE - st.y) / 6);
     else if (st.y > bottom - EDGE) v = Math.ceil((st.y - (bottom - EDGE)) / 6);
-    if (v) { window.scrollBy(0, v); layout(); }
+    if (v) { scrollByY(v); layout(); }
     st.raf = requestAnimationFrame(edgeScroll);
   };
 
@@ -167,10 +170,10 @@ export function makeSortable(list, { onCommit, handleFilter } = {}) {
 // scroll, so scrolling and tapping work as usual.
 //   scroller: the element that scrolls (default: the page)
 // ============================================================================
-export function makeSwappable(root, { onSwap, scroller = null, enabled = () => true, hold = 250 } = {}) {
+export function makeSwappable(root, { onSwap, scroller: box = null, enabled = () => true, hold = 250 } = {}) {
   const CANCEL = 10, EDGE = 56;
   let dg = null;
-  const scrollY = () => (scroller ? scroller.scrollTop : window.scrollY);
+  const scrollY = () => (box ? box.scrollTop : scrollYNow());
   const targetAt = (x, y) => {
     const el = document.elementFromPoint(x, y)?.closest?.('[data-pos]');
     return el && root.contains(el) && !el.disabled && +el.dataset.pos !== dg.from ? el : null;
@@ -191,9 +194,9 @@ export function makeSwappable(root, { onSwap, scroller = null, enabled = () => t
   // keep scrolling while the finger rests near the top or bottom edge
   const edgeScroll = () => {
     if (!dg?.active) return;
-    const r = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+    const r = (box || scroller()).getBoundingClientRect();
     const dir = dg.y < r.top + EDGE ? -1 : dg.y > r.bottom - EDGE ? 1 : 0;
-    if (dir) { if (scroller) scroller.scrollTop += dir * 8; else window.scrollBy(0, dir * 8); place(); }
+    if (dir) { if (box) box.scrollTop += dir * 8; else scrollByY(dir * 8); place(); }
     dg.raf = requestAnimationFrame(edgeScroll);
   };
   const place = () => {

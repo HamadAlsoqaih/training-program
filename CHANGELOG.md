@@ -4,6 +4,10 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.6.2 — Tab bar stays on the bottom
+
+- The tab bar and rest timer no longer ride up when you scroll to the bottom on iPhone. The page now scrolls inside a fixed frame, so nothing pinned depends on the page scroll (iOS 26 lets pinned elements drift while the page scrolls).
+
 ## 3.6.1 — Days open during a deload
 
 - Fixed: while a deload week was running, opening any normal day crashed and the screen stayed on the deload day ("stuck"). Every day opens again.

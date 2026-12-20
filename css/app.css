@@ -34,9 +34,13 @@
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { height: 100%; }
+/* The document never scrolls: #app is a fixed full-screen frame, the page
+   scrolls inside #scroller, and the tab bar + rest bar sit in the frame.
+   iOS 26 lets position:fixed elements drift up while the DOCUMENT scrolls
+   (worst when you scroll past the bottom), so nothing pinned may depend on it. */
+html { height: 100%; overflow: hidden; }
 body {
-  height: 100%;
+  height: 100%; overflow: hidden;
   background: var(--bg);
   color: var(--text);
   font: 16px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
@@ -49,10 +53,20 @@ input, select, textarea { font: inherit; color: inherit; }
 a { color: inherit; text-decoration: none; }
 svg { display: block; }
 
-#app { min-height: 100dvh; display: flex; flex-direction: column; }
+#app {
+  /* --vv-drift: how far iPhone left the bottom edge too high after the keyboard (see app.js) */
+  position: fixed; top: 0; left: 0; right: 0; bottom: calc(-1 * var(--vv-drift, 0px));
+  display: flex; flex-direction: column; overflow: hidden;
+}
+#scroller {
+  flex: 1 1 auto; min-height: 0;
+  overflow-y: auto; overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
 #view {
-  flex: 1;
-  padding: calc(12px + env(safe-area-inset-top)) 14px calc(var(--tabbar-h) + 120px);
+  /* bottom room so the last buttons clear the rest bar that floats above the tab bar */
+  padding: calc(12px + env(safe-area-inset-top)) 14px 120px;
   max-width: 560px;
   width: 100%;
   margin: 0 auto;
@@ -60,8 +74,8 @@ svg { display: block; }
 
 /* --- tab bar -------------------------------------------------------------- */
 #tabbar {
-  /* --vv-drift: how far iPhone left the bottom edge too high (see app.js) */
-  position: fixed; left: 0; right: 0; bottom: calc(-1 * var(--vv-drift, 0px)); z-index: 40;
+  /* part of the frame, under the scrolling area: it can't move with the page */
+  position: relative; flex: 0 0 auto; z-index: 40;
   display: flex;
   background: rgba(13, 17, 26, .92);
   -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
@@ -312,8 +326,8 @@ body.kb-open #restbar { bottom: 10px; }
 
 /* --- rest countdown bar ---------------------------------------------------- */
 #restbar {
-  position: fixed; left: 10px; right: 10px;
-  bottom: calc(var(--tabbar-h) + 10px - var(--vv-drift, 0px)); z-index: 35;
+  position: absolute; left: 10px; right: 10px;
+  bottom: calc(var(--tabbar-h) + 10px); z-index: 35;
   transform: translateY(20px); opacity: 0; pointer-events: none;
   transition: all .2s ease;
 }

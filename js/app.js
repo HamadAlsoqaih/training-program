@@ -12,7 +12,7 @@
 //   #/start/<pid>/restart       start over from Week 1 (old run kept in history)
 //   #/progress  #/settings
 // ============================================================================
-import { h, svgRing, toast } from './util.js';
+import { h, svgRing, toast, scroller, scrollYNow, scrollToY, scrollerHeight } from './util.js';
 import * as store from './state.js';
 import { startSync } from './sync.js';
 import { todayId, programStatus } from './schedule.js';
@@ -70,7 +70,7 @@ function render(opts = {}) {
 
   const { name, args } = parseRoute();
   currentRoute = { name, args };
-  const prevScroll = window.scrollY;
+  const prevScroll = scrollYNow();
   // remember where you were on the screen you're leaving
   if (shownKey) scrollMemo.set(shownKey, prevScroll);
   const routeKey = location.hash || '#/today';
@@ -122,19 +122,20 @@ function render(opts = {}) {
   view().replaceChildren(el);
   document.querySelectorAll('#tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
 
-  if (opts.keepScroll || opts.scrollNext) window.scrollTo(0, prevScroll);
+  if (opts.keepScroll || opts.scrollNext) scrollToY(prevScroll);
   // back on a screen you were on (Settings, Progress, a program page): where you
   // left it. A workout day keeps opening at the top / its current exercise.
-  else if (cameBack && name !== 'day' && name !== 'today') window.scrollTo(0, scrollMemo.get(routeKey));
-  else window.scrollTo(0, 0);
+  else if (cameBack && name !== 'day' && name !== 'today') scrollToY(scrollMemo.get(routeKey));
+  else scrollToY(0);
   // the next exercise just opened: glide to it (from where you were, not the top)
   if (opts.scrollNext) {
     const cur = view().querySelector('.ex.current');
     const r0 = cur?.getBoundingClientRect();
     if (cur && r0.height > 0) {                       // not inside a section you folded
       const r = r0;
-      const top = window.scrollY + r.top - Math.max(90, (window.innerHeight - Math.min(r.height, window.innerHeight * 0.7)) / 2);
-      window.scrollTo({ top: Math.max(0, top), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      const vh = scrollerHeight(), sTop = scroller()?.getBoundingClientRect().top || 0;
+      const top = scrollYNow() + (r.top - sTop) - Math.max(90, (vh - Math.min(r.height, vh * 0.7)) / 2);
+      scrollToY(Math.max(0, top), !matchMedia('(prefers-reduced-motion: reduce)').matches);
     }
   }
 }
@@ -264,11 +265,11 @@ function measure() {
 function remeasure() {
   if (keyboardUp()) return;
   const app = document.getElementById('app');
-  const y = window.scrollY;
+  const y = scrollYNow();
   app.style.display = 'none';
   void app.offsetHeight;                             // force the layout now
   app.style.display = '';
-  window.scrollTo(0, y);
+  scrollToY(y);
   requestAnimationFrame(measure);
 }
 function afterKeyboard() {

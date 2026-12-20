@@ -4,6 +4,10 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.6.3 — Tab bar sits on the real bottom edge
+
+- Installed app on iPhone: the tab bar and rest timer sat well above the bottom of the screen. iOS 26 can report the app's screen as shorter than it is (WebKit bug 313800); the app now uses the real screen height, so the bars, sheets and messages reach the bottom edge.
+
 ## 3.6.2 — Tab bar stays on the bottom
 
 - The tab bar and rest timer no longer ride up when you scroll to the bottom on iPhone. The page now scrolls inside a fixed frame, so nothing pinned depends on the page scroll (iOS 26 lets pinned elements drift while the page scrolls).

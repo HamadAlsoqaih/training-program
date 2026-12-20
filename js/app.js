@@ -253,13 +253,22 @@ const root = document.documentElement;
 const setDrift = (px) => root.style.setProperty('--vv-drift', `${Math.max(0, Math.round(px))}px`);
 const keyboardUp = () => document.body.classList.contains('kb-open') || typing(document.activeElement);
 
+// Installed app, iOS 26: the page can be told it is shorter than the screen it
+// fills (WebKit bug 313800), leaving the tab bar ~60–130pt above the bottom.
+// The app covers the whole screen (viewport-fit=cover + translucent status
+// bar), so the real height is the screen's height for this orientation.
+const screenH = () => {
+  const a = screen.width || 0, b = screen.height || 0;
+  return landscape() ? Math.min(a, b) : Math.max(a, b);
+};
 function measure() {
   const h = window.innerHeight, o = landscape() ? 'landscape' : 'portrait';
   if (keyboardUp()) { setDrift(0); return; }
   if (h > fullH[o]) fullH[o] = h;
-  const missing = fullH[o] - h;
-  // a few px is the normal toolbar wobble; only a real shortfall is the bug
-  setDrift(standalone && missing > 24 ? missing : 0);
+  if (!standalone) { setDrift(0); return; }
+  const missing = Math.max(fullH[o], screenH()) - h;
+  // a couple of px is rounding; anything more is the short-viewport bug
+  setDrift(missing > 2 ? missing : 0);
 }
 // make iPhone recompute the viewport: hide and show a full-height element
 function remeasure() {

@@ -4,6 +4,10 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.6.7 — Tab bar lower, like the hub
+
+- iPhone status bar style changed from "black-translucent" to "default", the same as the Fitness Hub. With black-translucent, iOS 26 can give the installed app a screen shorter than the real one by about the status-bar height (WebKit bug 313800), which left the tab bar too high. iPhone may only pick up the new style after the app is fully closed and reopened, or added to the Home Screen again.
+
 ## 3.6.6 — Skipping exercises finishes the workout
 
 - Every exercise done or skipped (⤼) now finishes the day in any order: the timer stops, the summary opens, the end time is saved and sent to the hub. Before, skipping a whole exercise never checked, so the day stayed open.

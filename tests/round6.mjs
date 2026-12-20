@@ -120,5 +120,17 @@ const rec = (id) => store.prog(Z).days[id];
   eq('Re:Zero calories and protein', [n.Calories, n.Protein], ['2,300 / day', '170 g / day']);
 }
 
+// --- 3.6.1: during a running deload, normal days still open ----------------------------
+{
+  load();
+  const ti = sched.todaySlot(Z).index;
+  comp.insertDeload(Z, undefined, ti);                     // deload starts today
+  eq('today is a deload day', !!sched.todaySlot(Z).deload, true);
+  let err = null;
+  try { comp.deloadStartChoices(Z); comp.deloadPlanFor(Z); } catch (e) { err = e.message; }
+  eq('deload choices don\'t crash during a deload', err, null);
+  eq('the running deload\'s week is not offered again', comp.deloadStartChoices(Z).some((i) => Math.floor(i / 7) * 7 === sched.todaySlot(Z).deload.block.at), false);
+}
+
 if (fails) { console.error(`\n${fails} check(s) failed`); process.exit(1); }
 console.log('✓ All round 6 checks passed');

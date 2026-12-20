@@ -917,14 +917,14 @@ export function deloadStartChoices(pid = store.activePid(), now = new Date()) {
   const slot = todaySlot(pid, now);
   if (slot.state !== 'active' || slot.prep) return [];
   const n = totalDays(pid);
-  let first = slot.deload ? slot.block.at : slot.index;
+  let first = slot.deload ? slot.deload.block.at : slot.index;
   if (!slot.deload && dayTouched(pid, indexToId(first, pid))) first += 1;
   const blocked = new Set(deloadBlocks(pid).map((b) => b.at));
   const out = [];
   for (let i = Math.max(0, first); i < n; i++) {
     const at = Math.floor(i / 7) * 7;
     if (blocked.has(at)) continue;
-    if (slot.deload && i < slot.block.at + 7 && at === slot.block.at) continue;
+    if (slot.deload && i < slot.deload.block.at + 7 && at === slot.deload.block.at) continue;
     out.push(i);
   }
   return out;

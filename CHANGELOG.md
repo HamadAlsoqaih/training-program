@@ -4,6 +4,10 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.6.1 — Days open during a deload
+
+- Fixed: while a deload week was running, opening any normal day crashed and the screen stayed on the deload day ("stuck"). Every day opens again.
+
 ## 3.6.0 — Pain scores, jump counts, smarter weight steps
 
 - **Pain 0–10** for shoulder, knee and back: asked at the end of a session, editable from the day (🩹), and shown on Progress with the highest score of the last 14 days. Above 3/10 it reminds you of the program's back-off rule.

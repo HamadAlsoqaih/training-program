@@ -697,8 +697,9 @@ function exerciseCard(ctx, entry, pos, count) {
         class: `ytlink${entry.skipped ? ' on' : ''}`,
         'aria-label': entry.skipped ? 'Unskip this exercise' : 'Skip this exercise',
         onclick: () => {
-          toggleSkipExercise(pid, dayId, key, !entry.skipped, 'day');
+          const { dayJustCompleted } = toggleSkipExercise(pid, dayId, key, !entry.skipped, 'day');
           toast(entry.skipped ? `${ex.name} back in` : `${ex.name} skipped`);
+          if (dayJustCompleted) { onDayCompleted(pid, dayId, rerender); return; }
           rerender({ keepScroll: true });
         },
       }, entry.skipped ? '↺' : '⤼'),

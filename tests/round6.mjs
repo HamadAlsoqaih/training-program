@@ -163,5 +163,35 @@ const rec = (id) => store.prog(Z).days[id];
   } finally { Date.now = realNow; }
 }
 
+// --- skipping whole exercises finishes the day --------------------------------------------
+{
+  const id = 'w3d1';
+  const req = () => comp.requiredEntries(comp.plannedDay(Z, id));
+  const doAll = (e) => { let j = false; for (let i = 0; i < e.sets; i++) j = comp.toggleSet(Z, id, e, i, { weight: 10, reps: 8 }).dayJustCompleted || j; return j; };
+  // done first, then skip the rest exercise by exercise
+  load();
+  const [first, ...rest] = req();
+  eq('needs 2+ exercises for this test', rest.length > 0, true);
+  doAll(first);
+  let last = null;
+  for (const e of rest) last = comp.toggleSkipExercise(Z, id, e.key, true);
+  eq('skipping the last open exercise finishes the day', [last.dayJustCompleted, rec(id).status, typeof rec(id).finishedAt], [true, 'done', 'number']);
+  const back = comp.toggleSkipExercise(Z, id, rest.at(-1).key, false);
+  eq('putting it back opens the day again', [back.dayJustCompleted, rec(id).status], [false, null]);
+
+  // skip first, finish the sets last
+  load();
+  const all = req();
+  for (const e of all.slice(1)) comp.toggleSkipExercise(Z, id, e.key, true);
+  eq('not finished while one exercise is open', rec(id).status ?? null, null);
+  eq('ticking the last set finishes it', [doAll(all[0]), rec(id).status], [true, 'done']);
+
+  // every exercise skipped, nothing done: not a finished session
+  load();
+  let r = null;
+  for (const e of req()) r = comp.toggleSkipExercise(Z, id, e.key, true);
+  eq('all exercises skipped, none done → not done', [r.dayJustCompleted, rec(id).status ?? null], [false, null]);
+}
+
 if (fails) { console.error(`\n${fails} check(s) failed`); process.exit(1); }
 console.log('✓ All round 6 checks passed');

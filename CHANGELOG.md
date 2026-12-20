@@ -4,6 +4,11 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.6.6 — Skipping exercises finishes the workout
+
+- Every exercise done or skipped (⤼) now finishes the day in any order: the timer stops, the summary opens, the end time is saved and sent to the hub. Before, skipping a whole exercise never checked, so the day stayed open.
+- Putting a skipped exercise back opens the day again. All skipped with nothing done still doesn't count as a finished workout.
+
 ## 3.6.5 — Workout timer keeps counting after Resume
 
 - Finish, then ▶ Resume workout: the timer now carries on from the time already saved instead of showing 0:00. The break in between is not counted.

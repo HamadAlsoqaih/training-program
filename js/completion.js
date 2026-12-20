@@ -573,10 +573,11 @@ const dayRec = (s, pid, dayId) => {
 const clearAssumed = (d) => { if (d.auto) delete d.auto; };
 const exRec = (d, key) => d.ex[key] || (d.ex[key] = { sets: [] });
 
-function maybeCompleteDay(s, pid, dayId) {
+// Every required set settled (done, or skipped on purpose; skipped and
+// removed exercises are not required) and at least one set done.
+function daySettled(s, pid, dayId) {
   const planned = plannedDay(pid, dayId);
   const rec = s.programs[pid].days[dayId];
-  // every set settled (done, or skipped on purpose) and at least one done
   let anyDone = false;
   const allDone = requiredEntries(planned).every((e) => {
     const ex = rec.ex?.[e.key];
@@ -588,7 +589,15 @@ function maybeCompleteDay(s, pid, dayId) {
     }
     return true;
   });
-  if (allDone && anyDone && rec.status !== 'done') {
+  if (!anyDone) {
+    // a done set on an exercise that was later skipped still counts as work
+    for (const ex of Object.values(rec.ex || {})) if ((ex?.sets || []).some((x) => x?.done)) { anyDone = true; break; }
+  }
+  return allDone && anyDone;
+}
+function maybeCompleteDay(s, pid, dayId) {
+  const rec = s.programs[pid].days[dayId];
+  if (daySettled(s, pid, dayId) && rec.status !== 'done') {
     rec.status = 'done';
     rec.finishedAt = Date.now();
     delete rec.auto;
@@ -780,8 +789,21 @@ export function patchPlan(pid, dayId, key, patch, scope = 'day') {
   return ids.length;
 }
 
-export const toggleSkipExercise = (pid, dayId, key, skipped, scope = 'day') =>
-  patchPlan(pid, dayId, key, { skipped: skipped || null }, scope);
+// Skip (or put back) a whole exercise. Skipping can settle the last open
+// exercise, so the day is checked like after a set: every exercise done or
+// skipped, at least one set done → finished. Putting one back reopens it.
+// Returns { n, dayJustCompleted }.
+export function toggleSkipExercise(pid, dayId, key, skipped, scope = 'day') {
+  const n = patchPlan(pid, dayId, key, { skipped: skipped || null }, scope);
+  let just = false;
+  store.update((s) => {
+    const d = s.programs[pid]?.days?.[dayId];
+    if (!d) return;
+    if (skipped) just = maybeCompleteDay(s, pid, dayId);
+    else if (d.status === 'done' && !daySettled(s, pid, dayId)) { d.status = null; delete d.finishedAt; }
+  });
+  return { n, dayJustCompleted: just };
+}
 
 // Delete one set row: drop its logged data and shrink the prescription.
 // Returns true when deleting it just finished the day (it was the last open set).

@@ -311,8 +311,8 @@ eq('hub address forms', [sync.endpointOf('hub.example.test'), sync.endpointOf('h
   await sync.syncNow({ force: true });
   const plan = planCalls.at(-1)?.json.plan;
   eq('sessions first, then the plan in its own request', [calls.length - n0, planCalls.length, planCalls[0]?.json.sessions, calls.at(-1).json.plan], [1, 1, [], undefined]);
-  eq('weeks 1–2 = 4, weeks 3–12 = 5 (volleyball counts)', plan.weeks.map((w) => `${w.week}:${w.sessions}`).join(' '),
-    '1:4 2:4 3:5 4:5 5:5 6:5 7:5 8:5 9:5 10:5 11:5 12:5');
+  eq('week 1 = 4, weeks 2–12 = 5 (volleyball counts)', plan.weeks.map((w) => `${w.week}:${w.sessions}`).join(' '),
+    '1:4 2:5 3:5 4:5 5:5 6:5 7:5 8:5 9:5 10:5 11:5 12:5');
   eq('current week', plan.current_week, 3);
   eq('plan request has its own key and the sync key', [planCalls[0].headers['Idempotency-Key'] !== calls.at(-1).headers['Idempotency-Key'], planCalls[0].headers.Authorization], [true, 'Bearer pfh_p']);
   eq('fits the hub\'s rules', plan.weeks.every((w) => Number.isInteger(w.week) && w.week >= 0 && w.week <= 520 && Number.isInteger(w.sessions) && w.sessions >= 0 && w.sessions <= 14) && plan.weeks.length >= 1 && plan.weeks.length <= 520, true);

@@ -61,14 +61,14 @@ eq('Re:Zero 12 weeks', totalWeeks(Z), 12);
 eq('Re:Zero has 3 phases', PROGRAMS[Z].phases.length, 3);
 eq('Re:Zero day 1 is Saturday', PROGRAMS[Z].defaultDayMap[1], 6);
 // weekly shape (v2): 2 upper, 2 lower, rest — no VO2 at all; slot 2 becomes
-// the optional volleyball day from Week 3
-eq('Re:Zero slot 2 rests in weeks 1-2', D(Z,'w2d2').sections.length, 0);
+// the optional volleyball day from Week 2
+eq('Re:Zero slot 2 rests in week 1', D(Z,'w1d2').sections.length, 0);
 eq('Re:Zero slot 6 is a rest day', D(Z,'w1d6').sections.length, 0);
 eq('Re:Zero slot 5 rests in phase 1', D(Z,'w1d5').sections.length, 0);
 eq('Re:Zero slot 5 still rests in phase 2 (no VO2)', D(Z,'w5d5').sections.length, 0);
 eq('Re:Zero no VO2 anywhere', allDayIds(Z).some((id) => find(D(Z, id), 'vo2_interval')), false);
 eq('Re:Zero no incline walk anywhere', allDayIds(Z).some((id) => find(D(Z, id), 'incline_walk')), false);
-eq('Re:Zero volleyball day from week 3', !!find(D(Z,'w3d2'), 'vb_wall'), true);
+eq('Re:Zero volleyball day from week 2', !!find(D(Z,'w2d2'), 'vb_wall'), true);
 eq('Re:Zero volleyball day is optional', D(Z,'w3d2').optional, true);
 eq('Re:Zero volleyball day order',
   D(Z,'w3d2').sections.map((x) => x.tag).join(' '), 'warmup skill rehab arms core');

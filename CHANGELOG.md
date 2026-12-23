@@ -4,6 +4,10 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.6.8 — Volleyball day from Week 2
+
+- Re:Zero's optional volleyball day (slot 2) now starts in Week 2 instead of Week 3. Week 1 keeps a rest day there. The hub's weekly target for Week 2 goes from 4 to 5 sessions, since optional days count in the plan.
+
 ## 3.6.7 — Tab bar lower, like the hub
 
 - iPhone status bar style changed from "black-translucent" to "default", the same as the Fitness Hub. With black-translucent, iOS 26 can give the installed app a screen shorter than the real one by about the status-bar height (WebKit bug 313800), which left the tab bar too high. iPhone may only pick up the new style after the app is fully closed and reopened, or added to the Home Screen again.

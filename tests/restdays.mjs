@@ -13,7 +13,7 @@ const noon = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d
 const Z = 'rz';
 const st = (id) => comp.dayProgress(Z, id).status;
 const done = { status: 'done', finishedAt: Date.now() - 3 * DAY, ex: {} };
-// Re:Zero week: d1 Upper A, d2 rest (volleyball, optional, from week 3), d3 Lower B,
+// Re:Zero week: d1 Upper A, d2 rest (volleyball, optional, from week 2), d3 Lower B,
 // d4 Upper B, d5 rest, d6 rest, d7 Lower A.
 // The weekday decides the day: arrange the week so TODAY is day 5 (a rest day).
 const ws = (noon(0).getDay() - 4 + 7) % 7;
@@ -37,7 +37,7 @@ eq('nothing behind', comp.firstOpenIndex(Z), 7);
 eq('today is w2d5', sched.todayId(undefined, Z), 'w2d5');
 eq('a future rest day stays open', st('w2d6'), null);
 eq("today's own rest day waits for tomorrow", st('w2d5'), null);
-eq('this week\'s passed rest day is done', st('w2d2'), 'done');
+eq('this week\'s passed volleyball day stays open', st('w2d2'), null);
 
 // --- a missed training day is never closed ----------------------------------------
 load('w2d1', { w1d1: done });

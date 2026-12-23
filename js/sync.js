@@ -216,7 +216,7 @@ export function buildSessions() {
 // --- the weekly plan ---------------------------------------------------------------
 // Sessions per program week, so the hub's weekly target matches the program.
 // Every training day counts, optional ones too (the volleyball day): Re:Zero
-// is 4 a week in weeks 1–2 and 5 from week 3. Prep weeks (week 0) copy week 1.
+// is 4 a week in week 1 and 5 from week 2. Prep weeks (week 0) copy week 1.
 // Deload and repeat weeks keep their week's number and its sessions.
 export function buildPlan(pid = store.activePid(), now = new Date()) {
   const program = PROGRAM_LIST.find((p) => p.id === pid);

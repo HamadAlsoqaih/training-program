@@ -6,7 +6,7 @@
 //
 // Slots (v2 — the current layout):
 //   D1  Upper A — Push + Mini Pull (short warm-up + rehab)
-//   D2  Rest + steps; from Week 3 an OPTIONAL volleyball day: full warm-up →
+//   D2  Rest + steps; from Week 2 an OPTIONAL volleyball day: full warm-up →
 //       volleyball wall work → full rehab → arms + side delts → core if it
 //       was skipped on Lower B
 //   D3  Lower B — Squat focus → optional core (the week's core block)
@@ -253,7 +253,7 @@ function buildWeekV1(week) {
 // Upper days: a shorter warm-up and rehab (the loaded kettlebell work and the
 // rotator-cuff/pull-apart warm-ups stay at 2 sets) and no core. Core moves to
 // the end of Lower B as an optional block, cardio and VO2 are gone, and from
-// Week 3 an optional volleyball day sits in slot 2.
+// Week 2 an optional volleyball day sits in slot 2.
 const warmupShort = () => ({
   title: 'Shoulder Band Warm-Up', tag: 'warmup', items: [
     it('sa_pulldown', sr(1, 10), 15),
@@ -301,7 +301,7 @@ const thursdayArms = () => ({
   ],
 });
 
-export const VB_FROM_WEEK = 3;
+export const VB_FROM_WEEK = 2;
 
 const buildWeekV3 = (week) => buildWeekV2(week, upperA);
 
@@ -344,7 +344,7 @@ export default {
   defaultDayMap: { 1: 6, 2: 0, 3: 1, 4: 2, 5: 3, 6: 4, 7: 5 },
   daySlots: [
     'Upper A — Push + Mini Pull',
-    'Rest + steps / Volleyball (optional, from Week 3)',
+    'Rest + steps / Volleyball (optional, from Week 2)',
     'Lower B — Squat focus → Core (optional)',
     'Upper B — Pull + Mini Push',
     'Rest + steps',
@@ -374,7 +374,7 @@ export default {
     'Jump test: countermovement jump at the end of weeks 4, 8 and 12 (iPhone Measure, best of 3).',
     'Upper days: warm-up and rehab are short — the band external/internal rotation, both pull-aparts and the three kettlebell drills stay at 2 sets, everything else 1 set. The full versions run on the volleyball day.',
     'Core: once a week. It sits at the end of Lower B (optional); if you skip it there, do it on the volleyball day instead.',
-    'Volleyball day (optional, from Week 3): full warm-up → 15 min wall work → full rehab → biceps/triceps superset and lateral raises, 1–2 reps short of failure. Log hits by power (light / medium / hard) and passes and sets by height. Stop hitting the moment the shoulder feels tired or not right. No time? Tap “Rest instead”.',
+    'Volleyball day (optional, from Week 2): full warm-up → 15 min wall work → full rehab → biceps/triceps superset and lateral raises, 1–2 reps short of failure. Log hits by power (light / medium / hard) and passes and sets by height. Stop hitting the moment the shoulder feels tired or not right. No time? Tap “Rest instead”.',
     'No VO2 session and no post-lift incline walk in this program — 10,000 steps a day covers it. Conditioning comes in the volleyball preparation block.',
     'Repeat a week: if you miss a phase entry, “Repeat this week” in the Program tab gives you a fresh copy of the week and pushes everything after it back a week.',
     'Deload week: lifts follow the app’s deload rule; jumps, landings and sprints drop to 1 easy set. Plan one around weeks 6–8, when you feel you need it.',

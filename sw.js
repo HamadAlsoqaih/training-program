@@ -1,6 +1,6 @@
 // Service worker — cache-first app shell for full offline use.
-const CACHE = 't15-v48';
-const VERSION = '3.6.9';   // the version shown in Settings (js/version.js)
+const CACHE = 't15-v49';
+const VERSION = '3.7.0';   // the version shown in Settings (js/version.js)
 const ASSETS = [
   './',
   './index.html',

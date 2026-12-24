@@ -23,7 +23,7 @@ import {
   hasCustomPlan, resetDayPlan, setExerciseOrder,
   insertDeload, removeDeload, deloadPlanFor, isEasyDay, removeExercise, restoreExercise, saveDayFields,
   deloadHasWork, namesFor, nameKey, rememberMode, NAMED, similarName,
-  setRestInstead, optionalDayToMoveHere, moveOptionalHere, PAIN_AREAS, weightStep,
+  setRestInstead, optionalDayToMoveHere, moveOptionalHere, PAIN_AREAS, weightStep, doTodayCheck, doThisToday,
 } from '../completion.js';
 import {
   fieldsFor, hasInputs, dayFields, saveFieldsEverywhere, toLatin, parseNum, BOX_STEP, bestBox, boxBetter, boxDir,
@@ -162,6 +162,10 @@ export function renderDay(pid, dayId, rerender) {
       'Your Week 1 sessions, lighter: 2 sets wherever the program says 3 or more. Learn the movements and pick weights you could lift for a few more reps. Week 1 starts after the prep weeks.'));
   } else if (week.badge && !dl) {
     container.append(h('div', { class: `banner ${week.badge.includes('DELOAD') ? 'deload' : ''}` }, week.badge));
+  }
+  if (isActive && !isToday) {
+    const dtb = doTodayBanner(pid, dayId, rerender);
+    if (dtb) container.append(dtb);
   }
   if (isToday && status.state === 'active') {
     const advice = deloadAdviceBanner(pid, rerender);
@@ -1504,6 +1508,33 @@ function stepDay(pid, dayId, dir) {
 // Deload sets are light on purpose. Prefill about 60% of what you last lifted,
 // rounded to the nearest 2.5 kg — a concrete number you can still overwrite.
 export const deloadWeight = (w) => (w == null ? null : Math.max(2.5, Math.round((w * 0.6) / 2.5) * 2.5));
+
+// A workout you missed earlier this week can swap with today's session.
+function doTodayBanner(pid, dayId, rerender) {
+  const dt = doTodayCheck(pid, dayId);
+  if (!dt) return null;
+  if (!dt.ok) return h('div', { class: 'banner' }, h('div', { style: 'font-weight:700;margin-bottom:4px' }, 'Missed this one?'), dt.reason);
+  const clean = (t, fb) => (t?.split(' → ')[0] || fb).replace(' (optional)', '');
+  const title = clean(getDay(pid, dayId)?.title, 'this session');
+  const todayTitle = clean(getDay(pid, dt.todayId)?.title, 'today’s session');
+  const kindWord = { upper: 'upper', lower: 'lower', strength: 'strength', plyo: 'plyo' }[dt.clash];
+  return h('div', { class: 'banner' },
+    h('div', { style: 'font-weight:700;margin-bottom:4px' }, 'Missed this one?'),
+    h('div', { class: 'small', style: 'margin-bottom:10px' }, `You can still do it today. It swaps with today’s ${todayTitle}, for this week only.`),
+    h('button', {
+      class: 'btn primary block',
+      onclick: async () => {
+        const msg = `Do ${title} today?\n\nIt swaps with today’s ${todayTitle}, for this week only. ${todayTitle} moves to this missed day, and you can move it again later.`
+          + (kindWord ? `\n\n⚠️ This puts two ${kindWord} days in a row. The program spaces these apart.` : '');
+        if (!await ask(msg, { ok: 'Do it today' })) return;
+        const id = doThisToday(pid, dayId);
+        if (!id) { toast('Couldn’t move it — the day changed'); rerender(); return; }
+        toast(`${title} moved to today`);
+        location.hash = `#/day/${pid}/${id}`;
+        rerender();
+      },
+    }, '📅 Do this today'));
+}
 
 function footerButtons(pid, dayId, rec, prog, rerender) {
   const wrap = h('div', { class: 'dayfoot', style: 'display:flex;gap:8px;margin-top:16px;flex-wrap:wrap' });

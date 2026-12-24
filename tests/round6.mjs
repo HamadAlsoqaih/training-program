@@ -193,5 +193,69 @@ const rec = (id) => store.prog(Z).days[id];
   eq('all exercises skipped, none done → not done', [r.dayJustCompleted, rec(id).status ?? null], [false, null]);
 }
 
+// --- 3.7.0: "Do this today" -------------------------------------------------------------
+{
+  const iso = (d) => (d ? sched.toISO(d) : null);
+  const tick = (id) => ({ status: null, ex: { s0i0: { sets: [{ i: 0, done: true, weight: 10, reps: 8, loggedAt: Date.now() - 2 * DAY }] } } });
+  // today = w3d5, a rest day; w3d1 upper, w3d2 volleyball, w3d3 strength, w3d4 upper
+  load();
+  eq('a rest day never offers it', comp.doTodayCheck(Z, 'w3d5'), null);
+  eq('a day still ahead: no', comp.doTodayCheck(Z, 'w3d7'), null);
+  eq('an earlier program week: no', comp.doTodayCheck(Z, 'w2d3'), null);
+  const c3 = comp.doTodayCheck(Z, 'w3d3');
+  eq('missed strength day can move to today', [c3?.ok, c3?.todayId, c3?.clash], [true, 'w3d5', null]);
+  eq('two uppers in a row: warned, still allowed', [comp.doTodayCheck(Z, 'w3d1')?.ok, comp.doTodayCheck(Z, 'w3d1')?.clash], [true, 'upper']);
+  const was3 = iso(sched.dateForId('w3d3', Z)), today = iso(sched.dateForId('w3d5', Z));
+  eq('moved: returns the day', comp.doThisToday(Z, 'w3d3'), 'w3d3');
+  eq('it is today now', sched.todayId(undefined, Z), 'w3d3');
+  eq('the rest day took the missed date', [iso(sched.dateForId('w3d5', Z)), iso(sched.dateForId('w3d3', Z))], [was3, today]);
+  eq('this week only', sched.mapForWeek(4, Z), sched.mapForWeek(2, Z));
+
+  // locked: finished, logged, assumed done
+  load({ w3d3: { status: 'done', ex: {} }, w3d1: tick(), w3d4: { status: 'done', auto: true, ex: {} } });
+  eq('finished: no', comp.doTodayCheck(Z, 'w3d3'), null);
+  eq('a ticked set: no', comp.doTodayCheck(Z, 'w3d1'), null);
+  eq('assumed done: no', comp.doTodayCheck(Z, 'w3d4'), null);
+
+  // today already has work → a plain reason, no swap
+  load({ w3d5: tick() });
+  const r = comp.doTodayCheck(Z, 'w3d3');
+  eq('today logged: says why', [r?.ok, typeof r?.reason], [false, 'string']);
+  eq('and doThisToday refuses', comp.doThisToday(Z, 'w3d3'), null);
+
+  // skipped day: allowed, the skip is cleared; note and pain go with it
+  load({ w3d3: { status: 'skipped', skipReason: 'tired', date: '2000-01-01', note: 'hip tight', pain: { knee: 3 }, ex: {} } });
+  eq('skipped: allowed', comp.doTodayCheck(Z, 'w3d3')?.ok, true);
+  comp.doThisToday(Z, 'w3d3');
+  eq('skip cleared, date unpinned', [rec('w3d3').status ?? null, rec('w3d3').date], [null, undefined]);
+  eq('note and pain stay with it', [rec('w3d3').note, rec('w3d3').pain], ['hip tight', { knee: 3 }]);
+  eq('it is today', iso(sched.loggedDateFor('w3d3', Z)), iso(noon(0)));
+
+  // logged days keep their real date through the swap
+  load({ w3d1: tick() });
+  const d1 = iso(sched.loggedDateFor('w3d1', Z));
+  comp.doThisToday(Z, 'w3d3');
+  eq('a logged day keeps its date', iso(sched.loggedDateFor('w3d1', Z)), d1);
+
+  // today a training day: its session goes back, and can come forward again
+  const ws4 = (noon(0).getDay() - 3 + 7) % 7;
+  load({}, { anchorDay: 'w3d4', weekStart: ws4, dayMap: Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((d) => [d, (ws4 + d - 1) % 7])) });
+  eq('today is upper', sched.todayId(undefined, Z), 'w3d4');
+  comp.doThisToday(Z, 'w3d3');
+  eq('swapped', sched.todayId(undefined, Z), 'w3d3');
+  const back = comp.doTodayCheck(Z, 'w3d4');
+  eq('the moved-out session can come back to today', [back?.ok, back?.todayId], [true, 'w3d3']);
+
+  // the rollover hour: 1 AM is still yesterday
+  load({}, { rolloverHour: 4 });
+  const oneAm = new Date(noon(1)); oneAm.setHours(1, 0, 0, 0);
+  eq('1 AM: today is still the day before', comp.doTodayCheck(Z, 'w3d3', oneAm)?.todayId, 'w3d5');
+
+  // during a deload: no
+  load();
+  comp.insertDeload(Z, undefined, sched.todaySlot(Z).index);
+  eq('deload today: no', comp.doTodayCheck(Z, 'w3d3'), null);
+}
+
 if (fails) { console.error(`\n${fails} check(s) failed`); process.exit(1); }
 console.log('✓ All round 6 checks passed');

@@ -18,7 +18,7 @@ import * as store from './state.js';
 import {
   indexToId, idToIndex, dateForIndex, todayId, todaySlot, timeForDayId,
   isDeloadId, deloadIdParts, deloadDayId, deloadBlocks, realToday, toISO, mapForWeek, calIndexOf,
-  weekIdsInOrder, dateForId, saveWeekArrangement, isDayPast, calIndexOfDayId, pinLoggedDates, loggedDateFor,
+  weekIdsInOrder, dateForId, saveWeekArrangement, isDayPast, calIndexOfDayId, pinLoggedDates, loggedDateFor, weekStartWd,
 } from './schedule.js';
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -1390,4 +1390,70 @@ export function moveOptionalHere(pid, dayId) {
   saveWeekArrangement(pid, week, map, 'week');
   setRestInstead(pid, opt, false);
   return opt;
+}
+
+// --- "Do this today" ------------------------------------------------------------
+// A workout earlier THIS program week that you didn't do (nothing ticked, not
+// finished) can swap with today's session, for this week only: it moves to
+// today, today's session moves to the missed date (and can be moved again the
+// same way). Days with logged work never move. Program weeks only: deload,
+// repeat and prep weeks have their own fixed order and day ids.
+const REST_KINDS = new Set(['off', 'rest']);
+const HARD = new Set(['upper', 'strength', 'plyo', 'lower']);
+const hasWork = (rec) => !!rec && (
+  (rec.contacts && Object.keys(rec.contacts).length > 0)
+  || Object.values(rec.ex || {}).some((x) => x?.vb || (x?.sets || []).some((v) => v?.done)));
+
+// { ok: true, todayId, clash } or { ok: false, reason } (reason: a short plain
+// line for the day page) or null when the button doesn't apply at all.
+export function doTodayCheck(pid, dayId, now = new Date()) {
+  const m = /^w(\d+)d([1-7])$/.exec(dayId || '');
+  if (!m || !store.prog(pid)?.started) return null;
+  const day = getDay(pid, dayId);
+  if (!day || REST_KINDS.has(day.kind) || !isDayPast(pid, dayId, now)) return null;
+  const rec = store.day(dayId, pid);
+  if (rec?.status === 'done' || hasWork(rec)) return null;            // done, assumed done or logged
+  const slot = todaySlot(pid, now);
+  if (slot.state !== 'active' || slot.prep || slot.deload) return null;
+  const tId = indexToId(slot.index, pid);
+  const week = +m[1];
+  if (+/^w(\d+)/.exec(tId)[1] !== week) return null;                 // only within this week
+  const tRec = store.day(tId, pid);
+  if (tRec?.status === 'done' || hasWork(tRec)) {
+    return { ok: false, reason: 'Today’s session is already done or has logged work, so this one can’t move to today.' };
+  }
+  if (tRec?.status === 'skipped') {
+    return { ok: false, reason: 'Today’s session is marked skipped. Unskip it first to move this one to today.' };
+  }
+  // would the swap put two hard sessions of the same kind back to back?
+  const map = swappedMap(pid, week, dayId, tId);
+  const order = Array.from({ length: 7 }, (_, p) => {
+    for (let d = 1; d <= 7; d++) if (posIn(map, d, pid) === p) return d;
+    return p + 1;
+  });
+  let clash = null;
+  for (let p = 0; p < 6; p++) {
+    const a = getDay(pid, `w${week}d${order[p]}`)?.kind, b = getDay(pid, `w${week}d${order[p + 1]}`)?.kind;
+    if (a && a === b && HARD.has(a)) { clash = a; break; }
+  }
+  return { ok: true, todayId: tId, clash };
+}
+const posIn = (map, d, pid) => (map[d] - weekStartWd(pid) + 7) % 7;
+function swappedMap(pid, week, a, b) {
+  const x = +/d([1-7])$/.exec(a)[1], y = +/d([1-7])$/.exec(b)[1];
+  const map = { ...mapForWeek(week, pid) };
+  [map[x], map[y]] = [map[y], map[x]];
+  return map;
+}
+// Do it: returns the moved day's id (now today's), or null.
+export function doThisToday(pid, dayId, now = new Date()) {
+  const c = doTodayCheck(pid, dayId, now);
+  if (!c?.ok) return null;
+  const week = +/^w(\d+)/.exec(dayId)[1];
+  // you want to do it now: a skip on it no longer stands, and it must not
+  // keep the missed date pinned (it only had a note or pain score, if anything)
+  if (store.day(dayId, pid)?.status === 'skipped') markDay(pid, dayId, null);
+  store.update((s) => { const d = s.programs[pid].days[dayId]; if (d) delete d.date; });
+  saveWeekArrangement(pid, week, swappedMap(pid, week, dayId, c.todayId), 'week');
+  return dayId;
 }

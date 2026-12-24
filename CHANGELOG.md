@@ -4,8 +4,9 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
-## 3.6.9 — Pain scores go to the hub
+## 3.7.0 — Do a missed workout today; pain scores go to the hub
 
+- **Do this today:** a workout you missed earlier this week (not finished, nothing ticked) shows "📅 Do this today" at the top of its page. It swaps with today's session for this week only; today's session moves to the missed date and can be moved again the same way. Days you finished or logged sets on never move, and if today's session already has logged work it says so instead. Two hard days of the same kind in a row get a warning, but you can still go ahead. A skipped day can be moved too (the skip is cleared); its note and pain score go with it. Not in deload, repeat or prep weeks, or for an earlier week.
 - The 🩹 pain scores (shoulder, knee, back, 0–10) are now sent with the session to the Fitness Hub. Only rated areas are sent; 0 counts as a score.
 - Changing or clearing a score sends the session again. Sessions that already had scores go up once after this update; the rest are not resent.
 - A day with a pain score but no logged sets is still not a session, so it isn't sent.

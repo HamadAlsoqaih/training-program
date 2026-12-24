@@ -299,6 +299,61 @@ eq('hub address forms', [sync.endpointOf('hub.example.test'), sync.endpointOf('h
   eq('stop before start + time (edited): start + time', by('w3d3').ended_at, new Date(T + 50 * m).toISOString());
 }
 
+// --- 12c. pain scores ----------------------------------------------------------------------------
+{
+  const comp = await import('../js/completion.js');
+  const by = (id) => [...sync.buildSessions().values()].find((x) => x.external_id.endsWith(`:${id}`));
+  load({ w3d1: { ...W3D1, pain: { shoulder: 5, knee: 0, back: 2 } } });
+  eq('all areas sent, 0 included', by('w3d1').pain, { shoulder: 5, knee: 0, back: 2 });
+  load({ w3d1: { ...W3D1, pain: { shoulder: 0 } } });
+  eq('one area, 0 is a score', by('w3d1').pain, { shoulder: 0 });
+  load({ w3d1: { ...W3D1 } });
+  eq('nothing rated: no pain field', 'pain' in by('w3d1'), false);
+  load({ w3d1: { ...W3D1, pain: { shoulder: 7.4, elbow: 3, knee: 'x' } } });
+  eq('cleaned: whole numbers, known areas only', by('w3d1').pain, { shoulder: 7 });
+  load({ w4d1: { status: null, pain: { shoulder: 6 }, ex: {} } });
+  eq('pain with no sets is not a session', by('w4d1'), undefined);
+
+  // sent, then changed / cleared → sent again, with a newer updated_at
+  load({ w3d1: { ...W3D1 } });
+  mem.delete(sync.SYNC_KEY);
+  sync.saveSyncSettings({ url: 'hub.example.test', key: 'pfh_p', on: true });
+  reply = () => ({ status: 200, body: { ok: true } });
+  await sync.syncNow({ force: true });
+  const sent0 = calls.at(-1).json.sessions.find((x) => x.external_id.endsWith(':w3d1'));
+  let n0 = calls.length;
+  await sync.syncNow({ force: true });
+  eq('nothing new: nothing resent', calls.length - n0, 0);
+  comp.setPain('rz', 'w3d1', 'shoulder', 4);
+  n0 = calls.length;
+  await sync.syncNow({ force: true });
+  const s1 = calls.at(-1).json?.sessions?.find((x) => x.external_id.endsWith(':w3d1'));
+  eq('added score resent', [calls.length - n0, s1?.pain], [1, { shoulder: 4 }]);
+  eq('updated_at moved', s1 && s1.updated_at > sent0.updated_at, true);
+  comp.setPain('rz', 'w3d1', 'shoulder', 6);
+  n0 = calls.length;
+  await sync.syncNow({ force: true });
+  eq('changed score resent', [calls.length - n0, calls.at(-1).json.sessions.find((x) => x.external_id.endsWith(':w3d1'))?.pain], [1, { shoulder: 6 }]);
+  comp.setPain('rz', 'w3d1', 'shoulder', null);
+  n0 = calls.length;
+  await sync.syncNow({ force: true });
+  const s3 = calls.at(-1).json.sessions.find((x) => x.external_id.endsWith(':w3d1'));
+  eq('cleared score resent without the field', [calls.length - n0, !!s3, s3 && 'pain' in s3], [1, true, false]);
+
+  // after the update: only sessions with scores go up again, once
+  load({ w3d1: { ...W3D1 }, w3d3: { ...W3D1, note: 'b' } });
+  mem.delete(sync.SYNC_KEY);
+  sync.saveSyncSettings({ url: 'hub.example.test', key: 'pfh_q', on: true });
+  await sync.syncNow({ force: true });
+  store.update((st) => { st.programs.rz.days.w3d3.pain = { back: 3 }; });   // as if scored before 3.6.9
+  n0 = calls.length;
+  await sync.syncNow({ force: true });
+  eq('only the scored session resent', calls.slice(n0).flatMap((c) => c.json?.sessions || []).map((x) => x.external_id.split(':').at(-1)), ['w3d3']);
+  n0 = calls.length;
+  await sync.syncNow({ force: true });
+  eq('and only once', calls.length - n0, 0);
+}
+
 // --- 13. the weekly plan ------------------------------------------------------------------------
 {
   load({ w3d1: W3D1 });

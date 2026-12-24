@@ -4,6 +4,12 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.6.9 — Pain scores go to the hub
+
+- The 🩹 pain scores (shoulder, knee, back, 0–10) are now sent with the session to the Fitness Hub. Only rated areas are sent; 0 counts as a score.
+- Changing or clearing a score sends the session again. Sessions that already had scores go up once after this update; the rest are not resent.
+- A day with a pain score but no logged sets is still not a session, so it isn't sent.
+
 ## 3.6.8 — Volleyball day from Week 2
 
 - Re:Zero's optional volleyball day (slot 2) now starts in Week 2 instead of Week 3. Week 1 keeps a rest day there. The hub's weekly target for Week 2 goes from 4 to 5 sessions, since optional days count in the plan.

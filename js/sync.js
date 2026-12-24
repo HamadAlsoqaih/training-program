@@ -21,7 +21,7 @@
 import * as store from './state.js';
 import { PROGRAM_LIST } from './registry.js';
 import { EX, displayName } from './exercises.js';
-import { historyIndex, repsOf, NAMED, nameKey } from './completion.js';
+import { historyIndex, repsOf, NAMED, nameKey, PAIN_AREAS } from './completion.js';
 import { loggedDateFor, isDayPast, toISO, todaySlot, prepWeeks } from './schedule.js';
 
 export const SYNC_KEY = 't15.sync.v1';
@@ -154,6 +154,18 @@ function exerciseOf(e) {
   return { external_id: clip(id, 200), name: clip(name, 200), notes: clip(notes, 2000), sets: sets.slice(0, 50) };
 }
 
+// Pain scores (🩹) for the hub: rated areas only, whole numbers 0–10 (0 is a
+// real score). null when nothing is rated.
+function painOf(rec) {
+  const out = {};
+  for (const [k] of PAIN_AREAS) {
+    const v = rec?.pain?.[k];
+    if (v == null || !Number.isFinite(+v)) continue;
+    out[k] = Math.max(0, Math.min(10, Math.round(+v)));
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 // Every session worth sending, keyed by external_id: a day with at least one
 // ticked set that is finished, or whose date has passed (earlier runs and
 // removed deload weeks always count). Rest days and skipped days have no sets.
@@ -208,6 +220,8 @@ export function buildSessions() {
       updated_at: iso(store.dayStamp(rec)),
       exercises,
     };
+    const pain = painOf(rec);
+    if (pain) session.pain = pain;   // only when rated: unrated days hash (and send) as before
     if (!session.local_date && !session.started_at) continue;   // contract: one of the two
     out.set(ext, session);
   }

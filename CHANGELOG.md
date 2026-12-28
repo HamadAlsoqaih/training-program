@@ -4,6 +4,12 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.8.1 — Tab bar down to the bottom edge (installed iPhone app)
+
+- The empty strip under the tab bar in the installed app: on iOS 26, an app drawn under the status bar gets a screen one status bar short whenever the page is shorter than the screen (WebKit bugs 301108 and 313800), and iOS paints nothing in that strip. Since 3.6.2 the page was exactly that. In the installed app the page is now at least as tall as the screen (capped so it still can't scroll), which should give the full screen back. Safari in a normal tab is unchanged.
+- The after-keyboard correction never moves the bars when the screen is short by just the status bar (that is what cut the labels off in 3.6.3).
+- Settings → Screen check also shows the page height and the app version.
+
 ## 3.8.0 — Re:Zero: 3-set squats, timed pogos, Monday-start week
 
 - **Back Squat** (Lower B): 3 sets instead of 4, every week. **Hip Thrust** (Lower A): 3 sets in weeks 1–8 (weeks 9–12 were already 3×6).

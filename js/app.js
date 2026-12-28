@@ -12,7 +12,8 @@
 //   #/start/<pid>/restart       start over from Week 1 (old run kept in history)
 //   #/progress  #/settings
 // ============================================================================
-import { h, svgRing, toast, scroller, scrollYNow, scrollToY, scrollerHeight } from './util.js';
+import { h, svgRing, toast, scroller, scrollYNow, scrollToY, scrollerHeight, driftFor } from './util.js';
+import { VERSION } from './version.js';
 import * as store from './state.js';
 import { startSync } from './sync.js';
 import { todayId, programStatus } from './schedule.js';
@@ -261,16 +262,23 @@ const screenH = () => {
   const a = screen.width || 0, b = screen.height || 0;
   return landscape() ? Math.min(a, b) : Math.max(a, b);
 };
+// The top safe area in px (the status bar), read once from CSS.
+let safeTopPx = null;
+const safeTop = () => {
+  if (safeTopPx != null) return safeTopPx;
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;top:0;left:0;width:1px;visibility:hidden;pointer-events:none;height:env(safe-area-inset-top)';
+  document.body.appendChild(d);
+  safeTopPx = Math.round(d.getBoundingClientRect().height);
+  d.remove();
+  return safeTopPx;
+};
+if (standalone) root.classList.add('standalone');
 function measure() {
   const h = window.innerHeight, o = landscape() ? 'landscape' : 'portrait';
   if (keyboardUp()) { setDrift(0); return; }
   if (h > fullH[o]) fullH[o] = h;
-  // 3.6.3 moved the bars down by (screen height − reported height); on the
-  // phone that overshot the real bottom and cut off the tab labels. Back to
-  // the keyboard-only correction until real numbers from the phone (Settings →
-  // Screen check) show the true gap.
-  const missing = fullH[o] - h;
-  setDrift(standalone && missing > 24 ? missing : 0);
+  setDrift(driftFor({ full: fullH[o], h, safeTop: safeTop(), standalone }));
 }
 // Numbers for "Screen check" in Settings: what iPhone reports vs the screen.
 function screenCheck() {
@@ -288,7 +296,9 @@ function screenCheck() {
     `safe ${probe('height:env(safe-area-inset-top)')}/${probe('height:env(safe-area-inset-bottom)')}`,
     `bar ${tb ? Math.round(tb.top) + '–' + Math.round(tb.bottom) : '-'}`,
     `shift ${parseFloat(getComputedStyle(root).getPropertyValue('--vv-drift')) || 0}`,
+    `doc ${Math.round(document.documentElement.getBoundingClientRect().height)}`,
     standalone ? 'app' : 'browser',
+    `v${VERSION}`,
   ].join(' · ');
 }
 window.__screenCheck = screenCheck;   // read by Settings (no import: app.js imports the views)

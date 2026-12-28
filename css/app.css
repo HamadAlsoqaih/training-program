@@ -39,6 +39,15 @@
    iOS 26 lets position:fixed elements drift up while the DOCUMENT scrolls
    (worst when you scroll past the bottom), so nothing pinned may depend on it. */
 html { height: 100%; overflow: hidden; }
+/* Installed app on iOS 26: when the document is shorter than the screen, the
+   app is given a viewport one status bar short (WebKit bugs 301108, 313800)
+   and nothing is painted in the strip under the tab bar. Making the document
+   at least screen-tall gives the full viewport back. The min() cap keeps it
+   from ever being taller than the screen, so the page still can't scroll. */
+@media (display-mode: standalone) {
+  html { height: auto; min-height: min(100lvh, calc(100% + env(safe-area-inset-top))); }
+}
+html.standalone { height: auto; min-height: min(100lvh, calc(100% + env(safe-area-inset-top))); }
 body {
   height: 100%; overflow: hidden;
   background: var(--bg);

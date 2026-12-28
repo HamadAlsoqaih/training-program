@@ -87,3 +87,14 @@ export function svgRing(pct, size, stroke, color, track = 'var(--line)') {
 
 export const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// How far to move the bottom bars down after iPhone leaves the page too short
+// (installed app, after the keyboard). Short by about the status bar is iOS's
+// short-viewport bug instead: the strip below isn't painted at all, so moving
+// the bars into it would cut them off (3.6.3). That one is never corrected.
+export function driftFor({ full, h, safeTop = 0, standalone }) {
+  if (!standalone) return 0;
+  const missing = full - h;
+  if (safeTop > 0 && Math.abs(missing - safeTop) <= 4) return 0;
+  return missing > 24 ? missing : 0;   // a few px is the normal toolbar wobble
+}

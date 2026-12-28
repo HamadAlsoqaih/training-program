@@ -253,7 +253,7 @@ export function renderStart(pid, onDone, { restart = false } = {}) {
 
   let lastWs = null;
   mapper = dayMapEditor(pid, bucket.setup.dayMap || program.defaultDayMap || DEFAULT_DAY_MAP,
-    bucket.setup.weekStart,
+    bucket.setup.weekStart ?? (bucket.setup.dayMap ? undefined : program.defaultWeekStart),
     () => {
       if (!mapper) return;
       const ws = mapper.getWeekStart();

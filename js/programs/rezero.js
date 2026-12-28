@@ -4,11 +4,10 @@
 // block, and two lower days that move from tolerance work to power across
 // three phases.
 //
-// Slots (v2 — the current layout):
+// Slots (the same since v2; v4 changed only sets and the pogo timer):
 //   D1  Upper A — Push + Mini Pull (short warm-up + rehab)
 //   D2  Rest + steps; from Week 2 an OPTIONAL volleyball day: full warm-up →
-//       volleyball wall work → full rehab → arms + side delts → core if it
-//       was skipped on Lower B
+//       volleyball wall work → full rehab → arms + side delts → optional core
 //   D3  Lower B — Squat focus → optional core (the week's core block)
 //   D4  Upper B — Pull + Mini Push (short warm-up + rehab)
 //   D5  Rest + steps
@@ -16,6 +15,8 @@
 //   D7  Lower A — Hinge focus
 // v1 (core after each upper day, cardio after lower days, VO2 from Phase 2)
 // stays below as buildWeekV1 for days logged before the change.
+// Default week (v4): Mon Lower A · Tue Upper A · Wed rest · Thu volleyball ·
+// Fri Lower B · Sat Upper B · Sun rest, starting on Monday.
 //
 // Lower-body phases: 1 = weeks 1–4, 2 = weeks 5–8, 3 = weeks 9–12. The core
 // block follows PJF's own progression and is imported from p12.js for weeks
@@ -150,13 +151,15 @@ const cardio = () => ({
   ],
 });
 
-// Friday — hinge focus
-const lowerA = (week) => {
+// Hinge focus. rev 4: pogos on a timer (2×20 s → 3×20 s → 2×30 s) and the
+// hip thrust at 3 sets throughout. Earlier layouts keep what they had.
+const lowerA = (week, rev = 3) => {
   const p = phaseOfWeek(week);
   const items = [
     it('bike_warmup', sr(1, 1)),
     p === 3 ? it('drop_to_stick', sr(3, 4), 60) : it('snap_down', sr(3, 5), 60),
-    it('pogos', sr(3, byPhase(week, 10, 15, 15)), 60),
+    rev >= 4 ? it('pogos', time(byPhase(week, 2, 3, 2), byPhase(week, 20, 20, 30)), 60)
+      : it('pogos', sr(3, byPhase(week, 10, 15, 15)), 60),
   ];
   if (p >= 2) {
     items.push(it('accel_sprint', sr(p === 2 ? 4 : 5, 1), p === 2 ? 90 : 150,
@@ -167,7 +170,7 @@ const lowerA = (week) => {
     p === 1 ? it('rdl', sr(3, 8), 150, { note: 'Light. 3 s down.' })
       : it('trap_bar_dl', sr(p === 2 ? 3 : 4, 5), 150, { note: p === 2 ? 'Light' : '3–5 reps' }),
     it('box_squat', sr(3, 5), 120, { note: p === 3 ? '3–5 reps' : null }),
-    it('hip_thrust', sr(p === 3 ? 3 : 4, p === 3 ? 6 : 8), 120, { note: p === 3 ? '5–6 reps, heavy' : '6–8 reps' }),
+    it('hip_thrust', sr(p === 3 || rev >= 4 ? 3 : 4, p === 3 ? 6 : 8), 120, { note: p === 3 ? '5–6 reps, heavy' : '6–8 reps' }),
     it('back_ext', sr(byPhase(week, 3, 3, 2), byPhase(week, 12, 10, 10)), 60),
     it('ham_curl', sr(p === 3 ? 2 : 3, 10), 60, { note: '8–10 reps' }),
     it('copenhagen', time(2, byPhase(week, 20, 25, 30)), 45, { side: true }),
@@ -176,14 +179,14 @@ const lowerA = (week) => {
   return { title: 'Lower A — Hinge focus', tag: 'strength', items };
 };
 
-// Monday — squat focus
-const lowerB = (week) => {
+// Squat focus. rev 4: back squat at 3 sets.
+const lowerB = (week, rev = 3) => {
   const p = phaseOfWeek(week);
   return { title: 'Lower B — Squat focus', tag: 'strength', items: [
     it('bike_warmup', sr(1, 1)),
     p === 3 ? it('drop_to_stick', sr(3, 4), 60) : it('snap_down', sr(3, 5), 60),
     it('box_jump', sr(p === 1 ? 3 : 4, 3), 90),
-    it('back_squat', sr(4, 5), 150, { note: p === 1 ? '5 reps' : p === 2 ? '4–5 reps' : '3–5 reps. Up to 3:00 rest on the heavy sets.' }),
+    it('back_squat', sr(rev >= 4 ? 3 : 4, 5), 150, { note: p === 1 ? '5 reps' : p === 2 ? '4–5 reps' : '3–5 reps. Up to 3:00 rest on the heavy sets.' }),
     it('spanish_squat', time(p === 3 ? 2 : 3, 45), 60, { note: p === 1 ? '30–45 s' : null }),
     p === 1 ? it('step_up', sr(3, 8), 90, { side: true })
       : it('rfess', sr(3, p === 2 ? 8 : 6), 90, { side: true, note: p === 2 ? '6–8 reps' : null }),
@@ -193,7 +196,7 @@ const lowerB = (week) => {
   ]};
 };
 
-// Wednesday — VO2 from Phase 2 onward
+// VO2 day from Phase 2 onward (v1 layout only)
 const vo2Day = (week) => ({
   title: 'VO2 Max', tag: 'cardio', items: [
     it('vo2_warmup', time(1, 540), 0),
@@ -285,8 +288,8 @@ const optionalCore = (week, note) => {
   const c = coreFor(week);
   return { ...c, title: 'Core & Mobility (optional)', items: c.items.map((x) => ({ ...x, opt: true, note: x.note || note })) };
 };
-const CORE_LB = 'Your core for the week — or do it on the volleyball day instead';
-const CORE_VB = 'Only if you skipped core on Lower B this week';
+const CORE_LB = 'Core once a week: here or on the volleyball day, not both';
+const CORE_VB = CORE_LB;
 
 const volleyball = () => ({
   title: 'Volleyball', tag: 'skill', items: [
@@ -304,9 +307,11 @@ const thursdayArms = () => ({
 export const VB_FROM_WEEK = 2;
 
 const buildWeekV3 = (week) => buildWeekV2(week, upperA);
+const buildWeekV4 = (week) => buildWeekV2(week, upperA, 4);
 
-// v2 and v3 differ only in Upper A (see upperA / upperAV1).
-function buildWeekV2(week, ua = upperAV1) {
+// v2 and v3 differ only in Upper A (see upperA / upperAV1); v4 only in the
+// lower days' sets and the pogo timer (see lowerA / lowerB).
+function buildWeekV2(week, ua = upperAV1, rev = 3) {
   const testWeek = week === 4 || week === 8 || week === 12;
   const upper = (push) => [warmupShort(), rehabShort(),
     push ? ua() : upperB(), push ? armsPush() : armsPull()];
@@ -318,12 +323,12 @@ function buildWeekV2(week, ua = upperAV1) {
           sections: [warmup(), volleyball(), rehab(), thursdayArms(), optionalCore(week, CORE_VB)] }
       : { d: 2, title: 'Rest + steps', kind: 'off', sections: [] },
     { d: 3, title: 'Lower B — Squat focus → Core (optional)', kind: 'strength',
-      sections: [lowerB(week), optionalCore(week, CORE_LB)] },
+      sections: [lowerB(week, rev), optionalCore(week, CORE_LB)] },
     { d: 4, title: 'Upper B — Pull + Mini Push', kind: 'upper', sections: upper(false) },
     { d: 5, title: 'Rest + steps', kind: 'off', sections: [] },
     { d: 6, title: 'Rest + steps', kind: 'off', sections: [] },
     { d: 7, title: 'Lower A — Hinge focus', kind: 'strength',
-      sections: testWeek ? [lowerA(week), jumpTest()] : [lowerA(week)] },
+      sections: testWeek ? [lowerA(week, rev), jumpTest()] : [lowerA(week, rev)] },
   ];
 }
 
@@ -334,14 +339,21 @@ export default {
   weeks: 12,
   phases: PHASES,
   badges: BADGES,
-  buildWeek: buildWeekV3,
+  buildWeek: buildWeekV4,
   // v2 changed what sits inside the sessions; v3 reordered Upper A and dropped
-  // its cable lateral raise. Days logged before a change keep the layout they
+  // its cable lateral raise; v4 cut the back squat and hip thrust to 3 sets and
+  // put pogos on a timer. Days logged before a change keep the layout they
   // were logged on (their records carry lv), so nothing you logged moves.
-  layoutVersion: 3,
-  legacyBuilds: { 1: buildWeekV1, 2: (week) => buildWeekV2(week, upperAV1) },
-  // Saudi week: Day 1 is Saturday.
-  defaultDayMap: { 1: 6, 2: 0, 3: 1, 4: 2, 5: 3, 6: 4, 7: 5 },
+  layoutVersion: 4,
+  legacyBuilds: { 1: buildWeekV1, 2: (week) => buildWeekV2(week, upperAV1), 3: buildWeekV3 },
+  // Mon Lower A (slot 7) · Tue Upper A (1) · Wed rest (5) · Thu volleyball (2) ·
+  // Fri Lower B (3) · Sat Upper B (4) · Sun rest (6); the week starts on Monday.
+  // Slots are not renumbered: day ids name the content, and logs depend on them.
+  defaultDayMap: { 7: 1, 1: 2, 5: 3, 2: 4, 3: 5, 4: 6, 6: 0 },
+  defaultWeekStart: 1,
+  // The default before 3.8.0. A program already running on the default (no
+  // saved week) is pinned to it, so the update moves none of its days.
+  previousDefaultDayMap: { 1: 6, 2: 0, 3: 1, 4: 2, 5: 3, 6: 4, 7: 5 },
   daySlots: [
     'Upper A — Push + Mini Pull',
     'Rest + steps / Volleyball (optional, from Week 2)',
@@ -361,19 +373,20 @@ export default {
   notes: [
     'Upper progression: 8–10 reps (arms 8–12), the heaviest weight with no pain. Under 8 reps means too heavy. Add weight only when every set hits the top of the range.',
     'Effort check: if you could clearly have done 3+ more reps on the last set, it was too light.',
-    'Saturday Chest Press: 3×8–10 until completely pain-free, then 2×6–8 at 2:00 rest. Tuesday stays 8–10.',
+    'Chest Press on Upper A: 3×8–10 until completely pain-free, then 2×6–8 at 2:00 rest. Upper B stays 8–10.',
     'Box Push-Up: when 3×10 is clean, lower the box a step — keep going until the floor.',
     'Overhead pulls: neutral-grip lat pulldown. If the shoulder complains, drop the Single-Arm Cable Pulldown first.',
     'Mini sets pair with sets 1–2 of the main lift and need no separate warm-up. Superset rule: both exercises back to back, then rest — and set 3 rests the same.',
     'Lower pain rule: up to 3/10 during the set is fine if it settles within 24 h and is no worse the next morning. Above that, go back to the previous load.',
-    'Back Squat loading: under 50 kg add 5 kg a session; from 50 kg add 2.5 kg. Box Squat is about 80% of the latest Monday back squat and progresses separately. Other main lower lifts +2.5 kg once all sets hit the target reps.',
+    'Back Squat loading: under 50 kg add 5 kg a session; from 50 kg add 2.5 kg. Box Squat is about 80% of your latest Back Squat and progresses separately. Other main lower lifts +2.5 kg once all sets hit the target reps.',
     'Landings: hold 2 s with the knees tracking over the toes. A sloppy landing ends the set. Jumps and sprints come first, while you are fresh — rest until you can repeat at full quality, roughly 1 min per 10 m sprinted.',
     'Knee guardrail: if the knee flares, drop the Leg Extension first, then the Step-Up.',
     'Back guardrail: any flare-up means one step back on the hinge exercises for a week. Trap bar only after 2 quiet weeks. If the lower back complains in core, modify Leg Lowers, PNF V Sit and Supine Kick Over first.',
     'Phase entry: Phase 2 needs squat pain ≤2/10 for two straight weeks with a quiet back. Phase 3 needs a pain-free back squat of 0.8× bodyweight for 5 reps and no knee pain on jumps — a 1–2 week delay is expected.',
+    'Pogos run on a timer: 2×20 s in weeks 1–4, 3×20 s in weeks 5–8, 2×30 s in weeks 9–12. If the knee or Achilles hurts the next morning, stay at the same time instead of going up.',
     'Jump test: countermovement jump at the end of weeks 4, 8 and 12 (iPhone Measure, best of 3).',
     'Upper days: warm-up and rehab are short — the band external/internal rotation, both pull-aparts and the three kettlebell drills stay at 2 sets, everything else 1 set. The full versions run on the volleyball day.',
-    'Core: once a week. It sits at the end of Lower B (optional); if you skip it there, do it on the volleyball day instead.',
+    'Core: once a week, optional, on either Lower B or the volleyball day — not both.',
     'Volleyball day (optional, from Week 2): full warm-up → 15 min wall work → full rehab → biceps/triceps superset and lateral raises, 1–2 reps short of failure. Log hits by power (light / medium / hard) and passes and sets by height. Stop hitting the moment the shoulder feels tired or not right. No time? Tap “Rest instead”.',
     'No VO2 session and no post-lift incline walk in this program — 10,000 steps a day covers it. Conditioning comes in the volleyball preparation block.',
     'Repeat a week: if you miss a phase entry, “Repeat this week” in the Program tab gives you a fresh copy of the week and pushes everything after it back a week.',

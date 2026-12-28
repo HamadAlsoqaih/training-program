@@ -16,7 +16,7 @@ offline at the gym.
 | **15-Week Program** (hidden) | 15 weeks · 4 phases | Volleyball strength, plyometrics & shoulder rehab |
 | **12-Week Vert Code** (hidden) | 12 weeks · 4 phases | another program on the same weekly template |
 | **12-Week+** (hidden) | 12 weeks · 4 phases | Plyo + strength day + push/pull twice a week + shoulder rehab |
-| **Re:Zero** | 12 weeks · 3 phases | 4-day upper/lower · push/pull + shoulder rehab · lower body tolerance → power · optional volleyball day from Week 3 |
+| **Re:Zero** | 12 weeks · 3 phases | 4-day upper/lower · push/pull + shoulder rehab · lower body tolerance → power · optional volleyball day from Week 2 |
 
 Only **Re:Zero** is offered in the app (and is the default). The other three are
 hidden, not removed: they stay registered (`PROGRAM_LIST`) so any data logged on
@@ -107,6 +107,7 @@ node tests/schedule.mjs       # anchors, future starts, finished programs
 node tests/analytics.mjs      # jump volume bucketing and the spike warning
 node tests/deload.mjs         # inserted deload weeks, and the boundary cases
 node tests/rezero.mjs         # Re:Zero v2 layout freeze, start week here, repeat week, volleyball
+node tests/rz38.mjs           # Re:Zero v4: 3-set squat/hip thrust, timed pogos, Monday-start week
 node scripts/gen-icons.mjs    # regenerate icons (generated, not committed)
 ```
 

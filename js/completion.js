@@ -209,7 +209,7 @@ function buildHistoryIndex() {
         list.push({
           pid, dayId, run: src.run, archived: !!src.archived || undefined, index: index0, t, loggedAt, at: loggedAt || t, sets,
           total: e.sets, doneCount, wu: e.wu, wsTotal: e.sets - e.wu, wsDone, wuws: e.sch.t === 'wuws' || undefined,
-          defReps: e.sch.reps ?? null, side: !!e.item.side, taps, deload: light,
+          defReps: e.sch.reps ?? null, defSecs: e.sch.t === 'time' ? e.sch.secs ?? null : null, side: !!e.item.side, taps, deload: light,
           alt: exRec?.alt || null, mode: exRec?.mode || 'band',
           nk: NAMED.has(e.item.ex) ? nameKey(exRec?.alt) : null,
           note: rec.note || null,

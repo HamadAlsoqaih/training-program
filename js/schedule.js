@@ -141,7 +141,9 @@ export const weekdayName = (progDay, week, pid = activePid()) =>
 
 // The weekday your week starts on. Older saves never set it, so it falls back
 // to Day 1's weekday — exactly how the app behaved before.
-export const weekStartWd = (pid = activePid()) => setupOf(pid).weekStart ?? dayMap(pid)[1];
+// A program on its default week (nothing saved) can name its own start day.
+export const weekStartWd = (pid = activePid()) => setupOf(pid).weekStart
+  ?? (setupOf(pid).dayMap ? dayMap(pid)[1] : getProgram(pid).defaultWeekStart ?? dayMap(pid)[1]);
 
 // position in the week (0 = start day) ↔ session slot (1..7)
 const posOfSlot = (d, week, pid) =>

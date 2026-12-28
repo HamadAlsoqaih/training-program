@@ -59,7 +59,7 @@ console.log('— Re:Zero —');
 const Z = 'rz';
 eq('Re:Zero 12 weeks', totalWeeks(Z), 12);
 eq('Re:Zero has 3 phases', PROGRAMS[Z].phases.length, 3);
-eq('Re:Zero day 1 is Saturday', PROGRAMS[Z].defaultDayMap[1], 6);
+eq('Re:Zero default: Upper A on Tuesday, Lower A on Monday, week starts Monday', [PROGRAMS[Z].defaultDayMap[1], PROGRAMS[Z].defaultDayMap[7], PROGRAMS[Z].defaultWeekStart].join(), '2,1,1');
 // weekly shape (v2): 2 upper, 2 lower, rest — no VO2 at all; slot 2 becomes
 // the optional volleyball day from Week 2
 eq('Re:Zero slot 2 rests in week 1', D(Z,'w1d2').sections.length, 0);
@@ -116,15 +116,16 @@ eq('Re:Zero jump squats only in P3', find(D(Z,'w5d7'), 'jump_squat'), null);
 eq('Re:Zero P3 Fri jump squat', sch(D(Z,'w9d7'), 'jump_squat'), '3×4');
 eq('Re:Zero P1/P2 snap-down', !!find(D(Z,'w1d7'), 'snap_down'), true);
 eq('Re:Zero P3 drops to the box', !!find(D(Z,'w9d7'), 'drop_to_stick'), true);
-eq('Re:Zero P1 pogos 3x10', sch(D(Z,'w1d7'), 'pogos'), '3×10');
-eq('Re:Zero P2 pogos 3x15', sch(D(Z,'w5d7'), 'pogos'), '3×15');
+eq('Re:Zero P1 pogos 2x20s', sch(D(Z,'w1d7'), 'pogos'), '2×0:20');
+eq('Re:Zero P2 pogos 3x20s', sch(D(Z,'w5d7'), 'pogos'), '3×0:20');
+eq('Re:Zero P3 pogos 2x30s', sch(D(Z,'w9d7'), 'pogos'), '2×0:30');
 eq('Re:Zero copenhagen is each side', find(D(Z,'w1d7'), 'copenhagen').item.side, true);
 eq('Re:Zero P1 copenhagen 2x20s', sch(D(Z,'w1d7'), 'copenhagen'), '2×0:20');
 eq('Re:Zero P3 copenhagen 2x30s', sch(D(Z,'w9d7'), 'copenhagen'), '2×0:30');
 eq('Re:Zero Lower A has no cardio', D(Z,'w1d7').sections.some((x) => x.tag === 'cardio'), false);
 eq('Re:Zero Lower B ends on optional core', D(Z,'w1d3').sections.at(-1).items.every((x) => x.opt), true);
-// lower B (Mon, squat)
-eq('Re:Zero back squat 4 sets', sch(D(Z,'w1d3'), 'back_squat'), '4×5');
+// lower B (squat)
+eq('Re:Zero back squat 3 sets', sch(D(Z,'w1d3'), 'back_squat'), '3×5');
 eq('Re:Zero back squat rest', rest(D(Z,'w1d3'), 'back_squat'), 150);
 eq('Re:Zero P1 box jump 3x3', sch(D(Z,'w1d3'), 'box_jump'), '3×3');
 eq('Re:Zero P2 box jump 4x3', sch(D(Z,'w5d3'), 'box_jump'), '4×3');

@@ -12,6 +12,8 @@
 //   contacts: ground contacts per rep, when a rep is not a single contact
 //             (default 1). "each side" items are doubled by the item's own
 //             side flag, not here.
+//   perSec: ground contacts per second when the item runs on a timer
+//           (timed pogos ≈ 2 hops a second)
 // ============================================================================
 
 export const EX = {
@@ -142,12 +144,12 @@ export const EX = {
   bike_warmup:       { name: 'Warm-Up — bike + dynamic', noload: true, note: '5 min bike, then the dynamic warm-up', yq: 'dynamic warm up lower body' },
   snap_down:         { name: 'Snap-Down to Stick', jump: true, note: 'Hold the landing 2 s, knees tracking over toes', yq: 'snap down to stick drill' },
   drop_to_stick:     { name: 'Drop-to-Stick (low box)', jump: true, fields: { weight: false, box: 'up' }, note: 'Hold 2 s. A sloppy landing ends the set.', yq: 'drop to stick landing low box' },
-  pogos:             { name: 'Pogos (low height)', jump: true, yq: 'pogo jumps ankle stiffness' },
+  pogos:             { name: 'Pogos (low height)', jump: true, perSec: 2, yq: 'pogo jumps ankle stiffness' },
   accel_sprint:      { name: 'Acceleration Sprints', noload: true, note: 'Rest until you can repeat at full quality — about 1 min per 10 m', yq: 'acceleration sprint technique' },
   jump_squat:        { name: 'Jump Squat', jump: true, note: 'Bodyweight, then a light bar', yq: 'jump squat technique' },
   rdl:               { name: 'RDL', note: '3 s down', yq: 'romanian deadlift technique' },
   trap_bar_dl:       { name: 'Trap-Bar Deadlift', note: 'Only after 2 quiet weeks for the back', yq: 'trap bar deadlift technique' },
-  box_squat:         { name: 'Box Squat', fields: { box: 'down' }, note: '3 s down · about 80% of your latest Monday back squat, progressed separately', yq: 'box squat technique' },
+  box_squat:         { name: 'Box Squat', fields: { box: 'down' }, note: '3 s down · about 80% of your latest Back Squat, progressed separately', yq: 'box squat technique' },
   back_squat:        { name: 'Back Squat', note: '3 s down · under 50 kg add 5 kg a session, from 50 kg add 2.5 kg', yq: 'back squat technique' },
   box_jump:          { name: 'Box Jump', jump: true, fields: { weight: false, box: 'up' }, note: 'Land on the box, step down', yq: 'box jump land step down' },
   spanish_squat:     { name: 'Spanish Squat or Wall Sit', yq: 'spanish squat knee' },

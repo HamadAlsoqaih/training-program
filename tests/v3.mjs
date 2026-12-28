@@ -51,7 +51,7 @@ const v2 = {
 };
 store.importJson(JSON.stringify({ state: v2 }), 'replace');
 
-eq('freeze: setup moves to layout 3', store.setupOf(Z).layoutV, 3);
+eq('freeze: setup moves to the current layout (4)', store.setupOf(Z).layoutV, 4);
 eq('freeze: logged v2 day stamped 2', store.day('w1d1', Z).lv, 2);
 eq('freeze: earlier-run day stamped 2', store.prog(Z).runs[0].days.w1d1.lv, 2);
 eq('freeze: untouched record not stamped', store.day('w2d1', Z).lv, undefined);

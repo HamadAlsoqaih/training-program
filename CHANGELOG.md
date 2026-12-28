@@ -4,6 +4,14 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.8.0 — Re:Zero: 3-set squats, timed pogos, Monday-start week
+
+- **Back Squat** (Lower B): 3 sets instead of 4, every week. **Hip Thrust** (Lower A): 3 sets in weeks 1–8 (weeks 9–12 were already 3×6).
+- **Pogos** run on a timer instead of reps: 2×20 s in weeks 1–4, 3×20 s in weeks 5–8, 2×30 s in weeks 9–12. Jump counts use about 2 hops a second (20 s = 40); pogos you logged in reps still count as reps.
+- **New default week** for Re:Zero: Mon Lower A · Tue Upper A · Wed rest · Thu volleyball (optional) · Fri Lower B · Sat Upper B · Sun rest, starting on Monday. This applies when you start the program; a program that is already running keeps its saved week, and no logged day moves.
+- Days you already logged keep exactly what you did (4 sets, pogo reps). Days still ahead get the new numbers, and any sets you changed yourself stay.
+- Notes name sessions instead of weekdays (Upper A / Upper B, “latest Back Squat”), and core is once a week on either Lower B or the volleyball day.
+
 ## 3.7.0 — Do a missed workout today; pain scores go to the hub
 
 - **Do this today:** a workout you missed earlier this week (not finished, nothing ticked) shows "📅 Do this today" at the top of its page. It swaps with today's session for this week only; today's session moves to the missed date and can be moved again the same way. Days you finished or logged sets on never move, and if today's session already has logged work it says so instead. Two hard days of the same kind in a row get a warning, but you can still go ahead. A skipped day can be moved too (the skip is cleared); its note and pain score go with it. Not in deload, repeat or prep weeks, or for an earlier week.

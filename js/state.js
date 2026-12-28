@@ -117,6 +117,7 @@ function hydrate(saved) {
       removedDeloads: Array.isArray(s.removedDeloads) ? s.removedDeloads : [],
     };
   }
+  pinOldDefaultWeek(programs);
   freezeLayouts(programs);
   // A program this version doesn't know (a backup from a newer version, or a
   // program since retired) is never thrown away: it is kept as-is so it comes
@@ -133,6 +134,19 @@ function hydrate(saved) {
     activeProgram: PROGRAM_LIST.some((p) => p.id === saved.activeProgram)
       ? saved.activeProgram : DEFAULT_PROGRAM,
   };
+}
+
+// A program that changes its default week keeps the old one as
+// `previousDefaultDayMap`. A program already started on the default (no week
+// saved, e.g. switched to from the Programs list) is pinned to that old week,
+// so an update never moves days on a running program.
+function pinOldDefaultWeek(programs) {
+  for (const p of PROGRAM_LIST) {
+    const b = programs[p.id];
+    if (!p.previousDefaultDayMap || !b?.started || !b.setup || b.setup.dayMap) continue;
+    const old = { ...p.previousDefaultDayMap };
+    b.setup = { ...b.setup, dayMap: old, weekStart: b.setup.weekStart ?? old[1] };
+  }
 }
 
 // A program that changes what sits inside its sessions bumps `layoutVersion`.

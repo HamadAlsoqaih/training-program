@@ -109,7 +109,10 @@ layout; unstamped days use the current one. Day records are keyed by position
 (`s2i0`), so this is what keeps old logs on the right exercise. A record that
 was only opened (no status, no logged sets, no edits) is left unstamped and
 moves to the new layout. Re:Zero: v1 → v2 (short upper warm-up/rehab, core on
-Lower B, volleyball day), v2 → v3 (Upper A reorder, cable lateral raise gone).
+Lower B, volleyball day), v2 → v3 (Upper A reorder, cable lateral raise gone),
+v3 → v4 (back squat and hip thrust 3 sets, pogos on a timer). A program can also
+set `defaultWeekStart`; a running program with no saved week is pinned to
+`previousDefaultDayMap` when the default week changes, so no day moves.
 
 ## Repeat blocks
 

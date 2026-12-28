@@ -41,6 +41,7 @@ export function weekStart(t) {
 
 // Ground contacts in one logged session of one exercise.
 //   * a tapped block (Freestyle) counts verbatim — it is a real count
+//   * a timed set: seconds × contacts-per-second (EX perSec)
 //   * otherwise: reps you logged, else the prescribed reps, × contacts-per-rep
 //   * "each side" items are doubled, because you do them on both legs
 export function contactsForRecord(exId, r) {
@@ -54,8 +55,16 @@ export function contactsForRecord(exId, r) {
       if (v) { n += v; tapped.add(i); }
     }
   }
+  // a timed jump set (pogos on a timer): seconds held × contacts per second,
+  // from the seconds really logged, else the planned seconds
+  const perSec = r.schT === 'time' ? EX[exId]?.perSec : null;
   for (const s of r.sets) {
     if (!s.done || tapped.has(s.i)) continue;
+    if (perSec) {
+      const secs = Number.isFinite(+s.secs) && +s.secs > 0 ? +s.secs : r.defSecs;
+      if (secs > 0) n += Math.round(secs * perSec) * mult;
+      continue;
+    }
     const reps = s.reps != null && s.reps !== '' ? +s.reps : (r.defReps ?? 1);
     if (!Number.isFinite(reps) || reps <= 0) continue;
     n += reps * each * mult;

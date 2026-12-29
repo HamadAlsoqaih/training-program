@@ -4,6 +4,14 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.9.0 — Switch an exercise from a list, with its own weights
+
+- **↔ Switch:** tapping ↔ on an exercise now lists the names you switched it to before (newest first, earlier runs included), one tap each. You can still type a new one; a name that is almost one you used (“Machine Pres”) asks whether you meant the old one, so a typo doesn't start a separate history. With nothing used before it opens straight on the text box.
+- **Separate weights:** each switch keeps its own last weight, pre-filled boxes, add-weight hint and records. The original exercise only reads sessions where it was really done. Choosing or clearing a switch updates the card's weights straight away; sets you already ticked are never changed.
+- **Only that day:** next time the original is back, and your switch is one tap away in the list.
+- History, the Progress lift picker and the program report show a switch under its own name; weekly sets and volume still count the work. Rename or merge in the history sheet now works for switches too.
+- Triceps / biceps (exercise of choice) work exactly as before. Nothing saved is rewritten, and the hub gets the same session ids as before.
+
 ## 3.8.1 — Tab bar down to the bottom edge (installed iPhone app)
 
 - The empty strip under the tab bar in the installed app: on iOS 26, an app drawn under the status bar gets a screen one status bar short whenever the page is shorter than the screen (WebKit bugs 301108 and 313800), and iOS paints nothing in that strip. Since 3.6.2 the page was exactly that. In the installed app the page is now at least as tall as the screen (capped so it still can't scroll), which should give the full screen back. Safari in a normal tab is unchanged.

@@ -7,7 +7,7 @@ import {
   EX, getDay, getProgram, totalDays, totalWeeks, dayExercises,
 } from '../program.js';
 import * as store from '../state.js';
-import { dayProgress, weekProgress, historyFor, plannedDay, NAMED, namesFor, painLog, painMax, PAIN_AREAS } from '../completion.js';
+import { dayProgress, weekProgress, historyFor, plannedDay, NAMED, namesFor, altLabel, painLog, painMax, PAIN_AREAS } from '../completion.js';
 import { todayIndex, elapsedIndex, indexToId, dateForId, loggedDateFor, fmtDate, weekdayName, currentWeek, weekdayOfPos, WEEKDAY_NAMES, prepWeeks, prepWeekIds, todayId, dayLabel } from '../schedule.js';
 import { fmtMs } from '../timers.js';
 import { boxDir } from '../fields.js';
@@ -395,15 +395,16 @@ let liftSel = 'leg_press';
 
 // exercises with a logged box height get their own line, in cm
 // timed holds with a logged time get a line in seconds (longest hold per session)
-const HELD = () => Object.keys(EX).filter((id) => historyFor(id).some((e) => e.sets.some((x) => x.secs != null && x.done)));
-const BOXED = () => Object.keys(EX).filter((id) => boxDir(id) && historyFor(id).some((e) => e.sets.some((x) => x.box != null && x.done)));
+// (the exercise itself only: a switched session is a different exercise)
+const HELD = () => Object.keys(EX).filter((id) => historyFor(id, '').some((e) => e.sets.some((x) => x.secs != null && x.done)));
+const BOXED = () => Object.keys(EX).filter((id) => boxDir(id) && historyFor(id, '').some((e) => e.sets.some((x) => x.box != null && x.done)));
 
 function liftCard(pid) {
-  // an "exercise of choice" gets one line per name typed on it (value "id|name")
+  // one line per name: the exercise itself, each "exercise of choice" name and
+  // each switch (value "id|name")
   const hasW = (l) => l.some((e) => e.sets.some((x) => x.weight != null));
-  const withData = LIFTS.flatMap((id) => (NAMED.has(id)
-    ? [...namesFor(id), ''].filter((n) => hasW(historyFor(id, n))).map((n) => `${id}|${n}`)
-    : hasW(historyFor(id)) ? [id] : []));
+  const withData = LIFTS.flatMap((id) => [...namesFor(id), '']
+    .filter((n) => hasW(historyFor(id, n))).map((n) => `${id}|${n}`));
   const boxed = BOXED().map((id) => `box:${id}`);
   const held = HELD().map((id) => `hold:${id}`);
   const options = withData.length || boxed.length || held.length ? [...withData, ...boxed, ...held] : LIFTS;
@@ -413,13 +414,13 @@ function liftCard(pid) {
     ...options.map((id) => h('option', { value: id, selected: id === liftSel },
       id.startsWith('box:') ? `${EX[id.slice(4)].name} — box (cm)`
         : id.startsWith('hold:') ? `${EX[id.slice(5)].name} — hold (s)`
-        : id.includes('|') ? `${EX[id.split('|')[0]].name}${id.split('|')[1] ? ` — ${id.split('|')[1]}` : ''}`
+        : id.includes('|') ? (id.split('|')[1] && !NAMED.has(id.split('|')[0]) ? `↔ ${id.split('|')[1]} (for ${EX[id.split('|')[0]].name})` : altLabel(id.split('|')[0], id.split('|')[1]))
         : EX[id].name)));
   const chartBox = h('div', { class: 'chartwrap' });
   const draw = () => {
     if (liftSel.startsWith('box:')) {
       const id = liftSel.slice(4), dir = boxDir(id) || 'up';
-      const pts = historyFor(id).map((e) => {
+      const pts = historyFor(id, '').map((e) => {
         const bs = e.sets.filter((x) => x.box != null && x.done).map((x) => +x.box);
         if (!bs.length) return null;
         const v = dir === 'down' ? Math.min(...bs) : Math.max(...bs);
@@ -431,7 +432,7 @@ function liftCard(pid) {
     }
     if (liftSel.startsWith('hold:')) {
       const id = liftSel.slice(5);
-      const pts = historyFor(id).map((e) => {
+      const pts = historyFor(id, '').map((e) => {
         const ss = e.sets.filter((x) => x.secs != null && x.done).map((x) => +x.secs);
         if (!ss.length) return null;
         const v = Math.max(...ss);
@@ -451,7 +452,7 @@ function liftCard(pid) {
   };
   sel.addEventListener('change', () => { liftSel = sel.value; draw(); });
   const histId = () => (liftSel.startsWith('box:') ? liftSel.slice(4) : liftSel.startsWith('hold:') ? liftSel.slice(5) : liftSel.split('|')[0]);
-  const histName = () => (liftSel.includes('|') ? liftSel.split('|')[1] : undefined);
+  const histName = () => (liftSel.includes('|') ? liftSel.split('|')[1] : '');
   draw();
 
   return h('div', { class: 'card' },

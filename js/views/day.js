@@ -22,7 +22,7 @@ import {
   toggleSkipExercise, toggleSkipSet, deleteSet, addSet, moveExercise, moveSection,
   hasCustomPlan, resetDayPlan, setExerciseOrder,
   insertDeload, removeDeload, deloadPlanFor, isEasyDay, removeExercise, restoreExercise, saveDayFields,
-  deloadHasWork, namesFor, nameKey, rememberMode, NAMED, similarName,
+  deloadHasWork, namesFor, nameKey, rememberMode, NAMED, similarName, altLabel,
   setRestInstead, optionalDayToMoveHere, moveOptionalHere, PAIN_AREAS, weightStep, doTodayCheck, doThisToday,
 } from '../completion.js';
 import {
@@ -39,7 +39,7 @@ import {
   setSessionElapsed, dayTotalMs, fmtMs, startCountdown, unlockAudio, chime,
 } from '../timers.js';
 import {
-  historySheet, noteSheet, painSheet, skipSheet, summarySheet, durationSheet, textSheet,
+  historySheet, noteSheet, painSheet, skipSheet, summarySheet, durationSheet, switchSheet,
   whereAmISheet, editExerciseSheet, deloadSheet, weekOverviewSheet,
   programReportSheet, maybeCelebrateProgram, openSheet, closeSheet,
 } from './sheets.js';
@@ -490,7 +490,8 @@ function lastFor(ctx, entry) {
   const { pid, dayId, dayCtx } = ctx;
   const exId = entry.item.ex;
   const mode = EX[exId].band ? entry.mode : undefined;
-  const nm = ARM_CHOICE.has(exId) ? (store.day(dayId, pid)?.ex?.[entry.key]?.alt || '') : undefined;
+  // the name on the card: '' = the exercise itself, else the choice or switch
+  const nm = store.day(dayId, pid)?.ex?.[entry.key]?.alt || '';
   const any = lastSessionFor(exId, dayCtx, mode, nm);
   const last = lastWorkingSessionFor(exId, dayCtx, mode, nm) || any;
   return { last, deloadRef: any && any.deload && any !== last ? any : null, nm };
@@ -671,7 +672,7 @@ function exerciseCard(ctx, entry, pos, count) {
   // --- head ---
   card.append(h('div', { class: 'ex-head' },
     h('div', { class: 'grow' },
-      h('button', { class: 'ex-name', style: 'text-align:left', onclick: () => historySheet(item.ex, mode, isArmChoice ? alt : undefined) },
+      h('button', { class: 'ex-name', style: 'text-align:left', onclick: () => historySheet(item.ex, mode, alt) },
         name,
         item.opt ? h('span', { class: 'chip', style: 'margin-left:7px' }, 'optional') : null,
         entry.skipped ? h('span', { class: 'chip bad', style: 'margin-left:7px' }, 'skipped') : null,
@@ -715,10 +716,12 @@ function exerciseCard(ctx, entry, pos, count) {
       }, '🔎'),
       !isArmChoice ? h('button', {
         class: 'ytlink', 'aria-label': 'Log a substitution',
-        onclick: () => textSheet(`Substitution — ${ex.name}`, alt, (v) => {
-          setExerciseField(pid, dayId, key, { alt: v.trim() });
-          refreshCard(ctx, key);
-        }, { placeholder: 'e.g. cable instead of band', hint: 'What did you actually do? Shown on this card and in history.' }),
+        onclick: () => switchSheet(item.ex, alt, (v) => {
+          if (v === alt) return;
+          setExerciseField(pid, dayId, key, { alt: v });
+          toast(v ? `Switched to ${v} for this day` : `Back to ${ex.name}`);
+          refreshCard(ctx, key);        // weights and hints follow the name
+        }),
       }, '↔') : null,
       organize ? null : h('button', {
         class: 'ytlink', 'aria-label': `Close ${ex.name}`,
@@ -1129,7 +1132,7 @@ function setRow(ctx, entry, i, last, f, bump, editing, deloadRef) {
         unlockAudio();
         // An empty weight box on an exercise you have loaded before is probably a
         // slip, so ask. Never asked for exercises you've only done without weight.
-        if (!ticked && wIn && wIn.value === '' && usedWeightBefore(item.ex, ex.band ? entry.mode : undefined, ARM_CHOICE.has(item.ex) ? (store.day(dayId, pid)?.ex?.[key]?.alt || '') : undefined)) {
+        if (!ticked && wIn && wIn.value === '' && usedWeightBefore(item.ex, ex.band ? entry.mode : undefined, store.day(dayId, pid)?.ex?.[key]?.alt || '')) {
           confirmNoWeight(ex.name, doTick, () => wIn.focus());
           return;
         }
@@ -1429,19 +1432,19 @@ function onDayCompleted(pid, dayId, rerender) {
     const exRec = rec?.ex?.[e.key];
     if (!exRec) continue;
     setsDone += (exRec.sets || []).filter((x) => x?.done).length;
-    // an "exercise of choice" is its own exercise per name
-    const nm = ARM_CHOICE.has(e.item.ex) ? (exRec.alt || '') : undefined;
-    const seenKey = nm === undefined ? e.item.ex : `${e.item.ex}|${nameKey(nm)}`;
+    // an "exercise of choice" or a switch is its own exercise per name
+    const nm = exRec.alt || '';
+    const seenKey = `${e.item.ex}|${nameKey(nm)}`;
     if (seen.has(seenKey)) continue;
     seen.add(seenKey);
-    const prName = nm ? `${EX[e.item.ex].name} — ${nm.trim()}` : EX[e.item.ex].name;
+    const prName = altLabel(e.item.ex, nm);
     // box height: higher or lower is better, per exercise
     const dir = boxDir(e.item.ex, pid, dayId, e.key);
     const boxesToday = (exRec.sets || []).filter((x) => x?.done && x.box != null).map((x) => +x.box);
     if (dir && boxesToday.length && !getDay(pid, dayId)?.light) {   // a deload is never a record
       const todayB = dir === 'down' ? Math.min(...boxesToday) : Math.max(...boxesToday);
-      const prevB = bestBox(historyFor(e.item.ex).filter((hh) => !(!hh.run && hh.pid === pid && hh.dayId === dayId)), dir);
-      if (prevB === null || boxBetter(todayB, prevB, dir)) prs.push({ name: `${EX[e.item.ex].name} (box)`, weight: todayB, prev: prevB, unit: 'cm' });
+      const prevB = bestBox(historyFor(e.item.ex, nm).filter((hh) => !(!hh.run && hh.pid === pid && hh.dayId === dayId)), dir);
+      if (prevB === null || boxBetter(todayB, prevB, dir)) prs.push({ name: `${prName} (box)`, weight: todayB, prev: prevB, unit: 'cm' });
     }
     // weight PRs: ticked sets only, and never on a deload day (light by design)
     if (getDay(pid, dayId)?.light) continue;

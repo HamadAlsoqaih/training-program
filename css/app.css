@@ -764,6 +764,10 @@ html.sorting-now, html.sorting-now * { -webkit-user-select: none !important; use
 /* "exercise of choice": names typed before, tap to reuse */
 .namechips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .namechips .chip { min-height: 30px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+/* ↔ switch sheet: names used before, one big tap each */
+.swlist { display: grid; gap: 8px; margin-bottom: 12px; max-height: 40vh; overflow-y: auto; }
+.swpick { min-height: 46px; text-align: left; justify-content: flex-start; }
+.swpick.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
 
 /* day footer: at most three buttons a row, so labels never squeeze */
 .dayfoot > .btn { flex: 1 1 calc(33% - 8px); min-width: 0; }

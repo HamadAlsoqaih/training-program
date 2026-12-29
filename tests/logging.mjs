@@ -48,7 +48,9 @@ eq('last session by name', comp.lastSessionFor('triceps', ctx, undefined, 'OVERH
 eq('last session, no name filter (old behaviour)', comp.lastSessionFor('triceps', ctx)?.sets[0].weight, 20);
 eq('overload by name', comp.overloadHint('triceps', ctx, undefined, 'Rope Pushdown'), { lastWeight: 20 });
 eq('overload for a new name: none', comp.overloadHint('triceps', ctx, undefined, 'Skull Crusher'), null);
-eq('non-named exercise ignores the name', comp.historyFor('band_er', 'whatever').length, 1);
+// 3.9.0: every exercise keeps its switches apart ('' = the exercise itself)
+eq('unswitched exercise: its own sessions under \'\'', comp.historyFor('band_er', '').length, 1);
+eq('unswitched exercise: nothing under another name', comp.historyFor('band_er', 'whatever').length, 0);
 const groups = comp.historyGroups().filter((g) => g.exId === 'triceps').map((g) => [g.name, g.label, g.list.length]);
 eq('groups split per name', groups.sort(), [['overhead extension', 'Triceps (exercise of choice) — overhead   EXTENSION', 1], ['rope pushdown', 'Triceps (exercise of choice) — Rope Pushdown', 1]].sort());
 

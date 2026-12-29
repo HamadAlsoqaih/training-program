@@ -17,7 +17,7 @@ import {
   historyFor, bestWeight, setNote, markDay, seedBefore, patchPlan, dayIdsForScope,
   isLiveDay, dayProgress, insertDeload, deloadPlanFor, deloadStartChoices, removeDeload,
   startWeekHere, startWeekChoices, repeatPlanForWeek, insertRepeat,
-  NAMED, namesFor, nameKey, renameEverywhere, setWhereAmI, PAIN_AREAS, setPain,
+  NAMED, namesFor, nameKey, renameEverywhere, setWhereAmI, PAIN_AREAS, setPain, similarName,
 } from '../completion.js';
 import {
   dateForId, loggedDateFor, fmtDate, weekdayName, progOfWeekday, toISO, idToIndex, indexToId, todayIndex,
@@ -109,7 +109,9 @@ export function historySheet(exId, mode, name) {
   openSheet(
     h('div', { class: 'row', style: 'margin-bottom:10px' },
       h('div', { class: 'grow' },
-        h('div', { class: 'h2' }, ex.band ? displayName(exId, mode) : name ? `${ex.name} — ${name.trim()}` : ex.name),
+        h('div', { class: 'h2' }, name && !NAMED.has(exId) ? name.trim()
+          : ex.band ? displayName(exId, mode) : name ? `${ex.name} — ${name.trim()}` : ex.name),
+        name && !NAMED.has(exId) ? h('div', { class: 'tiny faint' }, `↔ instead of ${ex.band ? displayName(exId, mode) : ex.name}`) : null,
         best != null ? h('div', { class: 'small dim' }, 'Best working weight: ', h('b', {}, `${best} kg`)) : null,
         bestH != null ? h('div', { class: 'small dim' }, 'Longest hold: ', h('b', {}, `${bestH} s`)) : null,
         bestB != null ? h('div', { class: 'small dim' }, `Best box (${dir === 'down' ? 'lower' : 'higher'} is better): `, h('b', {}, `${bestB} cm`)) : null,
@@ -122,8 +124,8 @@ export function historySheet(exId, mode, name) {
     weights.length >= 2 ? h('div', { class: 'card chartwrap', html: lineChart(weights, { unit: 'kg' }) })
       : boxes.length >= 2 ? h('div', { class: 'card chartwrap', html: lineChart(boxes, { unit: 'cm' }) })
       : holds.length >= 2 ? h('div', { class: 'card chartwrap', html: lineChart(holds, { unit: 's' }) }) : null,
-    // a name typed on an "exercise of choice": fold it into another name
-    name && NAMED.has(exId) && list.length ? h('button', {
+    // a name typed on an "exercise of choice" or a switch: fold it into another name
+    name && name.trim() && list.length ? h('button', {
       class: 'btn sm', style: 'margin-bottom:10px',
       onclick: async () => {
         const others = namesFor(exId).filter((n) => nameKey(n) !== nameKey(name));
@@ -236,6 +238,48 @@ export function durationSheet(title, currentSecs, onSave, { hint } = {}) {
       h('button', { class: 'btn primary grow', onclick: () => { const v = read(); closeSheet(); onSave(v); } }, 'Save'),
     ),
   );
+}
+
+// --- ↔ switch an exercise (this day only) --------------------------------------
+// Names you switched to before are one tap; or type a new one. A name that is
+// almost one you used ("Leg Pres") asks first, so a typo doesn't start a
+// separate history. onSave(name) — '' = back to the exercise itself.
+export function switchSheet(exId, current, onSave) {
+  const ex = EX[exId];
+  const names = namesFor(exId);
+  const cur = String(current || '').trim();
+  const done = async (v) => {
+    closeSheet();
+    let val = String(v || '').trim().replace(/\s+/g, ' ');
+    const near = val && similarName(exId, val);
+    if (near && await ask(`“${val}” looks like “${near}”, which you used before. Use “${near}”?\n\n“Keep” saves “${val}” as a separate exercise.`, { ok: `Use “${near}”`, cancel: 'Keep' })) val = near;
+    onSave(val);
+  };
+  const listId = `sw-${exId}`;
+  const input = h('input', {
+    class: 'txt', list: listId, autocomplete: 'off', enterkeyhint: 'done',
+    placeholder: names.length ? 'Or type a new one' : 'e.g. Leg Press',
+    value: cur && !names.some((n) => nameKey(n) === nameKey(cur)) ? cur : '',
+    onkeydown: (e) => { if (e.key === 'Enter' && input.value.trim()) { e.preventDefault(); done(input.value); } },
+  });
+  openSheet(
+    h('div', { class: 'h2', style: 'margin-bottom:4px' }, `↔ Switch ${ex.name}`),
+    h('div', { class: 'tiny faint', style: 'margin-bottom:10px' },
+      'Just for this day. Each switch keeps its own weights; next time the original is back.'),
+    names.length ? h('div', { class: 'small dim', style: 'font-weight:700;margin-bottom:6px' }, 'Used before') : null,
+    names.length ? h('div', { class: 'swlist' }, ...names.slice(0, 12).map((n) => h('button', {
+      class: `btn block swpick${nameKey(n) === nameKey(cur) ? ' on' : ''}`,
+      onclick: () => done(n),
+    }, nameKey(n) === nameKey(cur) ? `✓ ${n}` : n))) : null,
+    input, h('datalist', { id: listId }, ...names.map((n) => h('option', { value: n }))),
+    h('div', { class: 'row', style: 'margin-top:12px' },
+      h('button', { class: 'btn grow', onclick: closeSheet }, 'Cancel'),
+      cur ? h('button', { class: 'btn grow', onclick: () => done('') }, `Back to original`) : null,
+      h('button', { class: 'btn primary grow', onclick: () => { if (input.value.trim()) done(input.value); else toast('Pick a name or type one'); } }, 'Save'),
+    ),
+  );
+  // nothing to pick yet: straight to typing
+  if (!names.length) setTimeout(() => input.focus(), 250);
 }
 
 // --- one-line text -----------------------------------------------------------

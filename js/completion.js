@@ -61,6 +61,9 @@ const pinMode = (ex, entry) => {
 // you type is the exercise. History, last-time weights, PRs and the add-weight
 // hint are kept per name (case and spaces ignored). Entries with no name stay
 // under the plain exercise.
+// Since 3.9.0 every other exercise works the same way for a switch (↔): the
+// name typed there is its own exercise with its own weights and records, and
+// the original ('' name) only reads sessions where it was really done.
 export const NAMED = new Set(['triceps', 'biceps']);
 export const nameKey = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -211,7 +214,7 @@ function buildHistoryIndex() {
           total: e.sets, doneCount, wu: e.wu, wsTotal: e.sets - e.wu, wsDone, wuws: e.sch.t === 'wuws' || undefined,
           defReps: e.sch.reps ?? null, defSecs: e.sch.t === 'time' ? e.sch.secs ?? null : null, side: !!e.item.side, taps, deload: light,
           alt: exRec?.alt || null, mode: exRec?.mode || 'band',
-          nk: NAMED.has(e.item.ex) ? nameKey(exRec?.alt) : null,
+          nk: nameKey(exRec?.alt),      // '' = the exercise itself, else the name it was switched to
           note: rec.note || null,
           // where it sat in the day (for the hub sync)
           exId: e.item.ex, key: e.key, ord: ordOf.get(e.key), tag: planned.day?.sections?.[e.si]?.tag || null,
@@ -231,34 +234,43 @@ export function historyIndex() {
   return histCache.index;
 }
 
-// name: for a NAMED exercise, only the sessions logged under that name ('' =
-// the unnamed ones). Leave it out for everything.
+// name: only the sessions logged under that name ('' = the exercise itself, not
+// switched). Leave it out for everything, switches included (volume totals).
 export const historyFor = (exId, name) => {
   const list = historyIndex().get(exId) || [];
-  if (name === undefined || name === null || !NAMED.has(exId)) return list;
+  if (name === undefined || name === null) return list;
   const k = nameKey(name);
   return list.filter((r) => r.nk === k);
 };
 
-// Each NAMED exercise split into its names: [{ exId, name, label, list }].
-// Everything else is one group. For per-exercise totals and PRs.
+// Each exercise split into its names: [{ exId, name, label, list }] — the
+// exercise itself (name '' or null) and one group per name it was switched to.
+// For per-exercise totals and PRs.
 export function historyGroups() {
   const out = [];
   for (const [exId, list] of historyIndex()) {
-    if (!NAMED.has(exId)) { out.push({ exId, name: null, label: EX[exId]?.name || exId, list }); continue; }
     const by = new Map();
     for (const r of list) {
       let g = by.get(r.nk);
-      if (!g) by.set(r.nk, (g = { exId, name: r.nk, label: EX[exId]?.name || exId, list: [] }));
+      if (!g) by.set(r.nk, (g = { exId, name: NAMED.has(exId) || r.nk ? r.nk : null, label: EX[exId]?.name || exId, list: [] }));
       g.list.push(r);
-      if (r.alt && r.alt.trim()) g.label = `${EX[exId]?.name || exId} — ${r.alt.trim()}`;   // newest spelling wins
+      if (r.alt && r.alt.trim()) g.label = altLabel(exId, r.alt);   // newest spelling wins
     }
     out.push(...by.values());
   }
   return out;
 }
 
-// Names typed before for a NAMED exercise, most recent first (one spelling each).
+// What a name typed on an exercise is called on its own: "Triceps — Rope
+// Pushdown" for an exercise of choice, just "Leg Press" for a switch.
+export const altLabel = (exId, alt) => {
+  const a = String(alt || '').trim();
+  if (!a) return EX[exId]?.name || exId;
+  return NAMED.has(exId) ? `${EX[exId]?.name || exId} — ${a}` : a;
+};
+
+// Names typed before on an exercise (exercise of choice or ↔ switch), most
+// recent first, one spelling each — this run, earlier runs, every program.
 export function namesFor(exId) {
   const seen = new Map();
   const list = historyIndex().get(exId) || [];

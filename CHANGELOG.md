@@ -4,6 +4,12 @@ Every version of this app, from the first build to today. Newest first.
 
 ---
 
+## 3.10.0 — The workout keeps going for optional work
+
+- Finishing the last required exercise with optional work still open (core on Lower B or the volleyball day, the jump test, a stretch) no longer stops the workout and pops the summary. The day counts as done at once, the timer keeps going, and a small prompt says what is left, with **Continue** and **Finish workout**. The session bar shows it too.
+- The workout then ends at the last thing you did: when all the optional work is done (with the summary), when you press Finish (at the last set you ticked, or at the end of the main part if you did no optional work), or by itself after 30 minutes with nothing ticked — without counting those 30 minutes, even if you open the app hours or a day later.
+- Unticking a required set opens the day again as before; finishing it again starts the wait again. ✓ Mark day done still finishes at once. Days with no optional work left, and workouts with no timer running, work exactly as before. The Fitness Hub gets the session once it ends, with its real end time.
+
 ## 3.9.0 — Switch an exercise from a list, with its own weights
 
 - **↔ Switch:** tapping ↔ on an exercise now lists the names you switched it to before (newest first, earlier runs included), one tap each. You can still type a new one; a name that is almost one you used (“Machine Pres”) asks whether you meant the old one, so a typo doesn't start a separate history. With nothing used before it opens straight on the text box.

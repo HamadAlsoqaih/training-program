@@ -21,7 +21,7 @@
 import * as store from './state.js';
 import { PROGRAM_LIST } from './registry.js';
 import { EX, displayName } from './exercises.js';
-import { historyIndex, repsOf, NAMED, nameKey, PAIN_AREAS } from './completion.js';
+import { historyIndex, repsOf, NAMED, nameKey, PAIN_AREAS, isWaitingOnOptional } from './completion.js';
 import { loggedDateFor, isDayPast, toISO, todaySlot, prepWeeks } from './schedule.js';
 
 export const SYNC_KEY = 't15.sync.v1';
@@ -185,6 +185,9 @@ export function buildSessions() {
     if (!rec) continue;
     const current = !e0.run && !e0.archived;
     if (current && rec.status !== 'done' && !isDayPast(e0.pid, e0.dayId)) continue;   // still in progress
+    // done with its main part but the workout is still running on optional
+    // work: sent once it ends, with its real end time (one session, same id)
+    if (current && isWaitingOnOptional(e0.pid, e0.dayId)) continue;
     list.sort((a, b) => (a.ord ?? 0) - (b.ord ?? 0));
     const exercises = list.map((e) => exerciseOf(e)).filter(Boolean).slice(0, 60);
     if (!exercises.length) continue;

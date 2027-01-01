@@ -148,7 +148,9 @@ function closeForgotten() {
   const closed = closeStaleSession();
   if (!closed) return false;
   releaseWakeLock();
-  toast(closed.elapsed
+  toast(closed.optional
+    ? 'Workout ended at your last exercise (nothing ticked for 30 min)'
+    : closed.elapsed
     ? `Closed a workout you didn’t finish — ${Math.max(1, Math.round(closed.elapsed / 60000))} min saved`
     : closed.kept ? 'Closed a workout you didn’t finish' : 'Closed a workout with nothing logged', 4200);
   return true;

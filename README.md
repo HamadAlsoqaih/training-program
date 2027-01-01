@@ -109,6 +109,7 @@ node tests/deload.mjs         # inserted deload weeks, and the boundary cases
 node tests/rezero.mjs         # Re:Zero v2 layout freeze, start week here, repeat week, volleyball
 node tests/rz38.mjs           # Re:Zero v4: 3-set squat/hip thrust, timed pogos, Monday-start week
 node tests/switch.mjs         # ↔ switch: names offered again, separate weights, unchanged hub ids
+node tests/optwait.mjs        # optional work after the main part: wait, Finish, 30-min close, hub end time
 node scripts/gen-icons.mjs    # regenerate icons (generated, not committed)
 ```
 

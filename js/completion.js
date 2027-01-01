@@ -15,6 +15,7 @@ import { schemeSets } from './schemes.js';
 import { EX } from './exercises.js';
 import { hasLoggedWork, daySections } from './layouts.js';
 import * as store from './state.js';
+import { finishSession } from './timers.js';
 import {
   indexToId, idToIndex, dateForIndex, todayId, todaySlot, timeForDayId,
   isDeloadId, deloadIdParts, deloadDayId, deloadBlocks, realToday, toISO, mapForWeek, calIndexOf,
@@ -511,7 +512,7 @@ export function toggleSkipSet(pid, dayId, entry, setIdx) {
     skipped = !set.skipped;
     if (skipped) { set.skipped = true; delete set.done; }
     else delete set.skipped;
-    if (!skipped && d.status === 'done') { d.status = null; delete d.finishedAt; }   // back in: open again
+    if (!skipped && d.status === 'done') reopenDay(s, pid, dayId, d);   // back in: open again
     justCompleted = maybeCompleteDay(s, pid, dayId);
   });
   return { skipped, dayJustCompleted: justCompleted };
@@ -615,7 +616,145 @@ function maybeCompleteDay(s, pid, dayId) {
     delete rec.auto;
     return true;
   }
+  // waiting on optional work (see beginOptionalWait): settling the last of it
+  // ends the wait, which the day screen treats like finishing the day
+  if (rec.waitOpt) {
+    if (!waitLive(s, pid, dayId)) { delete rec.waitOpt; return false; }
+    if (rec.status === 'done' && !optionalOpen(plannedDay(pid, dayId), rec).length) return true;
+  }
   return false;
+}
+
+// What to do once a day is complete (the required part settled, or the
+// optional work after it, or Finish pressed while waiting):
+//   { wait: [what is left] } — keep the workout going (see beginOptionalWait)
+//   { elapsed }              — the workout has ended; show the summary
+// force: finish now whatever is left (✓ Mark day done).
+export function settleDay(pid, dayId, { force = false, now = Date.now() } = {}) {
+  if (!force && !isWaitingOnOptional(pid, dayId)) {
+    const left = beginOptionalWait(pid, dayId, now);
+    if (left) return { wait: left };
+  }
+  const s = store.get();
+  if (isWaitingOnOptional(pid, dayId)) return { elapsed: endOptionalWait(pid, dayId, now).total, ended: true };
+  if (sessionOn(s, pid, dayId)) return { elapsed: finishSession().total, ended: true };
+  return { elapsed: store.day(dayId, pid)?.elapsedMs || 0 };
+}
+
+// ---------------------------------------------------------------------------
+// Optional work left after the required part (3.10.0)
+// ---------------------------------------------------------------------------
+// Settling the last REQUIRED set counts the day as done at once, but when
+// optional exercises (core, a stretch, the jump test) are still open and the
+// workout is running, the workout keeps going. The moment and the workout time
+// are recorded on the day as waitOpt:
+//   { at, run, end }            when the required part was finished
+//   { lastAt, lastRun, lastEnd } the latest optional set ticked since
+// (run = the running session's own time then, end = where its clock stood).
+// The workout then ends at the last of those: when the optional work is all
+// settled, when you press Finish, or by itself after OPT_QUIET with nothing
+// ticked — never counting the quiet time after it.
+// Only while a workout is running for that day; without one there is no time
+// to keep and the day finishes as before. Days with no required exercises
+// (all optional) also finish as before.
+export const OPT_QUIET = 30 * 60e3;
+
+const runMs = (sess, now) => Math.max(0, (sess.pausedAt || now) - sess.startedAt - (sess.pausedMs || 0));
+const sessionOn = (s, pid, dayId) => !!s.session && s.session.pid === pid && s.session.dayId === dayId;
+const waitLive = (s, pid, dayId) => !!s.programs[pid]?.days?.[dayId]?.waitOpt && sessionOn(s, pid, dayId);
+// Is this day's workout running on past its required part?
+export const isWaitingOnOptional = (pid, dayId, s = store.get()) => waitLive(s, pid, dayId);
+
+const entrySettled = (e, rec) => {
+  const sets = rec?.ex?.[e.key]?.sets || [];
+  for (let i = 0; i < e.sets; i++) if (!sets[i]?.done && !sets[i]?.skipped) return false;
+  return true;
+};
+// Optional exercises of a day still open (not done, skipped or removed).
+function optionalOpen(planned, rec) {
+  if (!planned) return [];
+  return planned.entries.filter((e) => e.item.opt && !e.skipped && !entrySettled(e, rec));
+}
+// What is left, in plain words: an all-optional section by its title
+// ("Core & Mobility"), an optional exercise in another section by its name.
+function optionalLabels(planned, open) {
+  const out = [];
+  for (const sec of planned.sections) {
+    const es = sec.entries.filter((e) => open.includes(e));
+    if (!es.length) continue;
+    if (sec.entries.every((e) => e.item.opt)) out.push(String(sec.sec.title || '').replace(/\s*\(optional\)\s*/i, ' ').trim());
+    else out.push(...es.map((e) => String(EX[e.item.ex]?.name || e.item.ex).replace(/^optional\s+/i, '')));
+  }
+  return [...new Set(out.filter(Boolean))];
+}
+// What is still left on a waiting day (for the prompt), or [].
+export function optionalLeft(pid, dayId) {
+  const planned = plannedDay(pid, dayId);
+  return planned ? optionalLabels(planned, optionalOpen(planned, store.day(dayId, pid))) : [];
+}
+// Called when a day has just been completed. Starts the wait and returns what
+// is left, or null when the day should finish as before.
+export function beginOptionalWait(pid, dayId, now = Date.now()) {
+  let left = null;
+  store.update((s) => {
+    const d = s.programs[pid]?.days?.[dayId];
+    if (!d || d.status !== 'done' || d.waitOpt || !sessionOn(s, pid, dayId)) return;
+    const planned = plannedDay(pid, dayId);
+    if (!planned || !requiredEntries(planned).length) return;
+    const open = optionalOpen(planned, d);
+    if (!open.length) return;
+    d.waitOpt = { at: now, run: runMs(s.session, now), end: s.session.pausedAt || now };
+    left = optionalLabels(planned, open);
+  });
+  return left;
+}
+// A set ticked while waiting moves the end of the workout to it.
+function noteWaitTick(s, d, pid, dayId, now) {
+  if (!d.waitOpt || !sessionOn(s, pid, dayId)) return;
+  Object.assign(d.waitOpt, { lastAt: now, lastRun: runMs(s.session, now), lastEnd: s.session.pausedAt || now });
+}
+// The time you typed in while waiting is the workout time from then on.
+export function noteWaitEdit(now = Date.now()) {
+  store.update((s) => {
+    const sess = s.session;
+    const d = sess && s.programs[sess.pid]?.days?.[sess.dayId];
+    if (d?.waitOpt) Object.assign(d.waitOpt, { lastAt: now, lastRun: runMs(sess, now), lastEnd: sess.pausedAt || now });
+  });
+}
+// Hide the prompt (Continue). The wait itself goes on.
+export function dismissOptionalPrompt(pid, dayId) {
+  store.update((s) => { const w = s.programs[pid]?.days?.[dayId]?.waitOpt; if (w) w.ok = true; });
+}
+// End the wait: save the workout time at the last recorded moment and stop
+// the workout. Returns { closed, run, total }.
+export function endOptionalWait(pid, dayId, now = Date.now()) {
+  let out = { closed: false, run: 0, total: 0 };
+  store.update((s) => {
+    const d = s.programs[pid]?.days?.[dayId];
+    if (!d) return;
+    const w = d.waitOpt;
+    delete d.waitOpt;
+    if (w && sessionOn(s, pid, dayId)) {
+      let run, end;
+      if (w.lastAt != null && w.lastRun != null) { run = w.lastRun; end = w.lastEnd; }
+      else if (w.lastAt == null && w.run != null) { run = w.run; end = w.end; }
+      else { run = runMs(s.session, now); end = s.session.pausedAt || now; }
+      d.elapsedMs = (d.elapsedMs || 0) + run;
+      d.lastStopAt = end;
+      d.updatedAt = now;
+      s.session = null;
+      out = { closed: true, run, total: d.elapsedMs };
+    } else out = { closed: false, run: 0, total: d.elapsedMs || 0 };
+  });
+  return out;
+}
+
+// Back to open. Unticking an OPTIONAL set while waiting leaves the day done
+// (its required part still is); anything else reopens it and ends the wait —
+// it starts again when the required part is finished again.
+function reopenDay(s, pid, dayId, d) {
+  if (d.waitOpt && daySettled(s, pid, dayId)) return;
+  d.status = null; delete d.finishedAt; delete d.waitOpt;
 }
 
 export function toggleSet(pid, dayId, entry, setIdx, extras = {}) {
@@ -628,11 +767,12 @@ export function toggleSet(pid, dayId, entry, setIdx, extras = {}) {
     const cur = ex.sets[setIdx];
     if (cur?.done) {
       ex.sets[setIdx] = { ...cur, done: false };
-      if (d.status === 'done') { d.status = null; delete d.finishedAt; }
+      if (d.status === 'done') reopenDay(s, pid, dayId, d);
     } else {
       ex.sets[setIdx] = { ...(cur || {}), done: true, ...extras, loggedAt: Date.now() };
       delete ex.sets[setIdx].skipped;        // ticking a set un-skips it
       d.lastLoggedAt = Date.now();
+      noteWaitTick(s, d, pid, dayId, d.lastLoggedAt);
       justCompleted = maybeCompleteDay(s, pid, dayId);
     }
   });
@@ -677,6 +817,7 @@ export function completeSection(pid, dayId, entries, { includeOpt = false, weigh
       }
     }
     d.lastLoggedAt = Date.now();
+    noteWaitTick(s, d, pid, dayId, d.lastLoggedAt);
     just = maybeCompleteDay(s, pid, dayId);
   });
   return just;
@@ -689,6 +830,7 @@ export function markDay(pid, dayId, status, extra = {}) {
     if (status === 'done') d.finishedAt = d.finishedAt || Date.now();
     if (status === 'skipped') d.skipReason = extra.reason || '';
     if (status === null) { delete d.finishedAt; delete d.skipReason; delete d.auto; }
+    delete d.waitOpt;                      // marked by hand: no waiting on optional work
     Object.assign(d, extra.fields || {});
   });
 }
@@ -812,7 +954,7 @@ export function toggleSkipExercise(pid, dayId, key, skipped, scope = 'day') {
     const d = s.programs[pid]?.days?.[dayId];
     if (!d) return;
     if (skipped) just = maybeCompleteDay(s, pid, dayId);
-    else if (d.status === 'done' && !daySettled(s, pid, dayId)) { d.status = null; delete d.finishedAt; }
+    else if (d.status === 'done' && !daySettled(s, pid, dayId)) reopenDay(s, pid, dayId, d);
   });
   return { n, dayJustCompleted: just };
 }
@@ -1134,6 +1276,14 @@ export function closeStaleSession(now = Date.now()) {
   const sess = s.session;
   if (!sess) return null;
   const rec = store.day(sess.dayId, sess.pid) || {};
+  // past its required part: 30 min with nothing ticked ends it at the last
+  // recorded moment (no extra minutes)
+  if (rec.waitOpt && rec.status === 'done') {
+    const w = rec.waitOpt;
+    if (now - (w.lastAt ?? w.at) < OPT_QUIET) return null;
+    const r = endOptionalWait(sess.pid, sess.dayId, now);
+    return { pid: sess.pid, dayId: sess.dayId, elapsed: r.run, kept: true, optional: true };
+  }
   const setTimes = [];
   for (const x of Object.values(rec.ex || {})) {
     for (const v of x.sets || []) if (v?.done && v.loggedAt) setTimes.push(v.loggedAt);

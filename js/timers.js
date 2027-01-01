@@ -53,7 +53,7 @@ export function releaseWakeLock() {
   wakeLock?.release?.().catch(() => {});
   wakeLock = null;
 }
-document.addEventListener('visibilitychange', () => {
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && store.get().session && !wakeLock) acquireWakeLock();
 });
 
@@ -195,6 +195,6 @@ export const activeCountdown = () =>
   countdown && { ...countdown, remainMs: countdown.endsAt - Date.now() };
 
 // Recover from tab being backgrounded (rAF stops → recheck on visibility)
-document.addEventListener('visibilitychange', () => {
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && countdown) { cancelAnimationFrame(rafId); tickLoop(); }
 });

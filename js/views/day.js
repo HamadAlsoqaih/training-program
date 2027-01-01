@@ -24,6 +24,7 @@ import {
   insertDeload, removeDeload, deloadPlanFor, isEasyDay, removeExercise, restoreExercise, saveDayFields,
   deloadHasWork, namesFor, nameKey, rememberMode, NAMED, similarName, altLabel,
   setRestInstead, optionalDayToMoveHere, moveOptionalHere, PAIN_AREAS, weightStep, doTodayCheck, doThisToday,
+  settleDay, isWaitingOnOptional, optionalLeft, dismissOptionalPrompt, noteWaitEdit, OPT_QUIET,
 } from '../completion.js';
 import {
   fieldsFor, hasInputs, dayFields, saveFieldsEverywhere, toLatin, parseNum, BOX_STEP, bestBox, boxBetter, boxDir,
@@ -36,7 +37,7 @@ import {
 } from '../schedule.js';
 import {
   startSession, pauseSession, resumeSession, finishSession, discardSession,
-  setSessionElapsed, dayTotalMs, fmtMs, startCountdown, unlockAudio, chime,
+  setSessionElapsed, dayTotalMs, fmtMs, startCountdown, unlockAudio, chime, releaseWakeLock,
 } from '../timers.js';
 import {
   historySheet, noteSheet, painSheet, skipSheet, summarySheet, durationSheet, switchSheet,
@@ -260,7 +261,15 @@ export function renderDay(pid, dayId, rerender) {
     lastActive.set(dk, ctx.activeKey);
   }
 
+  // required part done, optional work left, workout still running: a small
+  // prompt above the first section with something left (it doesn't block)
+  const waitRec = store.day(dayId, pid)?.waitOpt;
+  let promptAt = -1;
+  if (waitRec && !waitRec.ok && isWaitingOnOptional(pid, dayId)) {
+    promptAt = planned.sections.findIndex((b) => b.entries.some((e) => e.item.opt && !e.skipped && !exerciseDone(pid, dayId, e)));
+  }
   planned.sections.forEach((block, pos) => {
+    if (pos === promptAt) container.append(optionalPrompt(pid, dayId, rerender));
     const { si, sec, entries } = block;
     // an all-optional section (Re:Zero's optional core) is only "done" once you
     // did it — otherwise it would fold away with a tick before you started
@@ -1266,7 +1275,7 @@ function fillNextLine(root, pid, dayId) {
   if (!el) return;
   const nx = nextSet(pid, dayId);
   el.dataset.key = nx ? nx.entry.key : '';
-  if (!nx) { el.textContent = 'All sets done ✓'; return; }
+  if (!nx) { el.textContent = isWaitingOnOptional(pid, dayId) ? `Main part done ✓ · ${optionalLeft(pid, dayId).join(', ')} left` : 'All sets done ✓'; return; }
   const w = store.day(dayId, pid)?.ex?.[nx.entry.key]?.sets?.[nx.i]?.weight;
   el.replaceChildren(h('span', { class: 'tiny faint' }, 'NEXT '),
     h('b', {}, entryName(nx.entry)),
@@ -1353,10 +1362,11 @@ function sessionBar(pid, dayId, active, prog, rerender) {
       h('button', {
         class: 'time', style: 'text-align:left',
         onclick: () => durationSheet('Edit workout time', Math.round(dayTotalMs(pid, dayId) / 1000), (secs) => {
-          setSessionElapsed(secs); rerender({ keepScroll: true });
+          setSessionElapsed(secs); noteWaitEdit(); rerender({ keepScroll: true });
         }),
       }, timeEl, h('span', { class: 'tiny faint', style: 'margin-left:6px' }, '✎')),
-      h('div', { class: 'tiny', style: 'color:var(--accent);font-weight:700' }, paused ? 'PAUSED' : '● RECORDING')),
+      h('div', { class: 'tiny', style: 'color:var(--accent);font-weight:700' }, paused ? 'PAUSED' : '● RECORDING',
+        isWaitingOnOptional(pid, dayId) ? h('span', { class: 'faint', style: 'font-weight:600' }, ` · ${optionalLeft(pid, dayId).join(', ')} left`) : null)),
     h('button', { class: 'btn sm', onclick: () => { paused ? resumeSession() : pauseSession(); rerender({ keepScroll: true }); } },
       paused ? '▶' : '⏸'),
     h('button', {
@@ -1366,6 +1376,8 @@ function sessionBar(pid, dayId, active, prog, rerender) {
         if (!dayHasTicks(pid, dayId)) {
           discardSession(); toast('Nothing logged — workout cancelled'); rerender({ keepScroll: true }); return;
         }
+        // past the required part: end at the last thing you did, with the summary
+        if (isWaitingOnOptional(pid, dayId)) { onDayCompleted(pid, dayId, rerender); return; }
         const { total } = finishSession(); toast(`Workout time saved: ${fmtMs(total)}`); rerender({ keepScroll: true });
       },
     }, '■ Finish'),
@@ -1416,11 +1428,31 @@ function contactCounter(ctx, entry) {
 }
 
 // ---------------------------------------------------------------------------
-function onDayCompleted(pid, dayId, rerender) {
-  const s = store.get();
-  let elapsed = 0;
-  if (s.session?.dayId === dayId && s.session?.pid === pid) elapsed = finishSession().total;
-  else elapsed = store.day(dayId, pid)?.elapsedMs || 0;
+// The prompt shown once the required part is done and optional work is left.
+function optionalPrompt(pid, dayId, rerender) {
+  const left = optionalLeft(pid, dayId).join(', ');
+  return h('div', { class: 'card optwait', 'data-optwait': '' },
+    h('div', { class: 'small', style: 'font-weight:700' }, `✓ Done with the main part · ${left} left`),
+    h('div', { class: 'tiny faint', style: 'margin-top:2px' },
+      `The timer keeps going. Tick nothing for ${Math.round(OPT_QUIET / 60e3)} min and the workout ends at your last exercise.`),
+    h('div', { class: 'row', style: 'margin-top:10px;gap:8px' },
+      h('button', { class: 'btn grow', onclick: () => { dismissOptionalPrompt(pid, dayId); rerender({ keepScroll: true }); } }, 'Continue'),
+      h('button', { class: 'btn primary grow', onclick: () => onDayCompleted(pid, dayId, rerender) }, 'Finish workout')),
+  );
+}
+
+// force: finish now even with optional work left (✓ Mark day done)
+function onDayCompleted(pid, dayId, rerender, { force = false } = {}) {
+  const r = settleDay(pid, dayId, { force });
+  // required part just done with optional work left: keep the workout going
+  if (r.wait) {
+    chime('done');
+    toast(`Main part done ✓ — ${r.wait.join(', ')} left`, 3200);
+    rerender({ keepScroll: true });
+    return;
+  }
+  if (r.ended) releaseWakeLock();
+  const elapsed = r.elapsed;
 
   const planned = plannedDay(pid, dayId);
   const dayCtx = { pid, dayId };
@@ -1563,7 +1595,7 @@ function footerButtons(pid, dayId, rec, prog, rerender) {
   } else {
     wrap.append(h('button', {
       class: 'btn sm grow',
-      onclick: () => { markDay(pid, dayId, 'done'); onDayCompleted(pid, dayId, rerender); },
+      onclick: () => { markDay(pid, dayId, 'done'); onDayCompleted(pid, dayId, rerender, { force: true }); },
     }, '✓ Mark day done'));
     wrap.append(h('button', { class: 'btn sm grow', onclick: () => skipSheet(pid, dayId, rerender) }, '⤼ Skip day'));
     if (dayNow?.optional) {
